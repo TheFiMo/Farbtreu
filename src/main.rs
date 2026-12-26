@@ -332,6 +332,8 @@ struct App {
     matte: bool,
     /// The next click into the photo measures a neutral spot; Some(true) while measuring
     dropper: Option<bool>,
+    /// Program icon for the about page
+    logo: egui::TextureHandle,
     /// White balance being dragged, written on release
     wb_edit: Option<(u32, i32)>,
     /// Last white balance set by hand and the photo it came from
@@ -429,8 +431,11 @@ impl App {
             Ok(c) => (c, String::new()),
             Err(e) => (vec![], e),
         };
+        let i = icon();
+        let im = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
+        let logo = ctx.load_texture("logo", im, egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)));
         let mut a = App {
-            ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
+            logo, ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
             manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
             dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
@@ -3390,8 +3395,6 @@ impl eframe::App for App {
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Farbtreu").size(19.0).strong());
-                ui.add_space(16.0);
                 for (t, n) in [(Tab::Photos, "Photos"), (Tab::Charts, "Charts"), (Tab::Help, "Help")] {
                     ui.selectable_value(&mut self.tab, t, RichText::new(n).size(15.0));
                 }
@@ -3525,6 +3528,10 @@ impl App {
             for (i, (title, lines)) in guide::GUIDE.iter().enumerate() {
                 ui.add_space(8.0);
                 let h = card(ui, |ui| {
+                    if i == guide::GUIDE.len() - 1 {
+                        ui.add(egui::Image::new((self.logo.id(), egui::Vec2::splat(72.0))));
+                        ui.add_space(4.0);
+                    }
                     ui.label(RichText::new(*title).size(18.0).strong());
                     ui.add_space(4.0);
                     for l in *lines {

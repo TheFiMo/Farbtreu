@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3 (2026-12-26)
+
+- The program icon is shown on the about page
+- The name is no longer repeated below the title bar
+
 ## 1.3.2 (2026-12-26)
 
 - White and black point: the exposure is raised less when larger areas of strong color, such as a red roof, would turn pale
