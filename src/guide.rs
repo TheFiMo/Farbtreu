@@ -36,6 +36,7 @@ pub const GUIDE: [(&str, &[&str]); 11] = [
         "- If a chart was missed, “Look for a chart in this photo” helps.",
         "Split | Before on the left of the slider, after on the right. Drag it or click in the image to move it.",
         "- “Split”, “Both”, “Before” and “After” show the camera preview. Only the color and the finishing are changed in it, the result in your raw editor may differ slightly.",
+        "- The view you choose stays for all photos. Only chart photos open with “Color fit”. Without a correction, “After” shows the photo unchanged.",
     ]),
     ("Reading the color fit", &[
         "ΔE | Color distance between target and photo after correction. Below 1 barely visible, from 3 clearly visible.",

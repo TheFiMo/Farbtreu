@@ -4,6 +4,9 @@
 
 - The program icon is shown on the about page
 - The name is no longer repeated below the title bar
+- The chosen view stays while browsing, chart photos still open with the color fit
+- Photos without a correction show the unchanged photo as “After”
+- Fixed: if a preview failed, the previous photo stayed visible
 
 ## 1.3.2 (2026-12-26)
 

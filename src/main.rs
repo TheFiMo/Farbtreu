@@ -362,6 +362,8 @@ struct App {
     xmp_view: Option<(String, String)>,
     /// Full-size preview, and the part of it currently shown at display size
     source: [Option<Img>; 2],
+    /// The shown photo has no correction: “after” equals “before”
+    plain: bool,
     /// Tones of the shown photo
     tone: Option<scene::Tone>,
     unsaved: bool,
@@ -400,6 +402,10 @@ struct App {
     view: View,
     /// Photo for which the view was last chosen
     viewed: Option<PathBuf>,
+    /// View last chosen, applies to every photo that is not a chart photo
+    last_view: View,
+    /// The shown photo is a chart photo
+    on_chart: bool,
     /// Help chapter to jump to
     jump: Option<usize>,
     sheets: HashMap<(PathBuf, u32), egui::TextureHandle>,
@@ -438,7 +444,7 @@ impl App {
             logo, ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
             manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
-            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
+            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
         if a.setup.is_some() {
             return a;
@@ -917,12 +923,15 @@ impl App {
                     match r {
                         Ok((b, a, t)) => {
                             self.tone = t;
+                            // without a correction the photo stays as it is, also as “after”
+                            self.plain = a.is_none();
+                            let a = a.or_else(|| b.clone());
                             self.hist = [b.as_ref().map(histogram), a.as_ref().map(histogram)];
                             self.source = [b, a];
                             self.shown = [None, None];
                             self.preview_err = None;
                         }
-                        Err(e) => self.preview_err = Some(e),
+                        Err(e) => (self.preview_err, self.source, self.hist) = (Some(e), [None, None], [None, None]),
                     }
                 }
                 Msg::Spot(from, keys, r) => {
@@ -2090,7 +2099,7 @@ impl App {
     }
     /// Provide image `j` (0 before, 1 after) at exactly this size in screen pixels.
     fn refresh(&mut self, j: usize, px: egui::Vec2) {
-        let key = (self.preview_id, px.x as usize, px.y as usize, (j == 1).then_some((self.set.steps, self.tone)));
+        let key = (self.preview_id, px.x as usize, px.y as usize, (j == 1 && !self.plain).then_some((self.set.steps, self.tone)));
         if self.shown[j].as_ref().is_none_or(|x| x.0 != key) {
             if let Some(im) = &self.source[j] {
                 let out = scene::display(im, key.1, key.2, key.3);
@@ -2107,10 +2116,10 @@ impl App {
             ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nTake a photo of the chart shortly before or after your subject.\nFarbtreu assigns the correction automatically." } else { "Choose a photo from the list" }).size(16.0).color(DIM)));
             return;
         };
-        // chart photos show their evaluation right away, other photos the comparison
+        // chart photos open with their evaluation, all others with the view chosen last
         if self.photos[i].is_some() && self.viewed.as_ref() != Some(&self.paths[i]) {
             let chart = self.link[i].as_ref().is_some_and(|l| *self.chart_of(l) == self.paths[i]) && self.has_chart(self.link[i].as_ref());
-            if chart { self.view = View::Fit; } else if self.view == View::Fit { self.view = View::Split; }
+            (self.view, self.on_chart) = (if chart { View::Fit } else { self.last_view }, chart);
             self.viewed = Some(self.paths[i].clone());
         }
         self.load_preview(i, true);
@@ -2128,6 +2137,7 @@ impl App {
                 self.view = View::Split;
             }
         }
+        let old = self.view;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.view, View::Fit, "Color fit");
             ui.selectable_value(&mut self.view, View::Split, "Split").on_hover_text("Before and after in one image, drag the slider with the mouse");
@@ -2135,6 +2145,9 @@ impl App {
             ui.selectable_value(&mut self.view, View::Before, "Before");
             ui.selectable_value(&mut self.view, View::After, "After");
         });
+        if self.view != old && !(self.on_chart && self.view == View::Fit) {
+            self.last_view = self.view;
+        }
         if self.view == View::Fit {
             match self.link[i].as_ref().filter(|l| self.has_chart(Some(l))).map(|l| self.chart_of(l).clone()) {
                 None => { note(ui, "No chart assigned, so there is no evaluation"); }
@@ -2151,7 +2164,11 @@ impl App {
         }
         let imgs: Vec<usize> = (0..2).filter(|&k| self.source[k].is_some() && match self.view { View::Both | View::Split | View::Fit => true, View::Before => k == 0, View::After => k == 1 }).collect();
         if imgs.is_empty() && !self.loading {
-            ui.weak(if self.view == View::After { "No chart and no white balance by hand, so there is no corrected preview" } else { "No preview available" });
+            ui.weak("No preview available");
+        }
+        if self.plain && !self.loading && !imgs.is_empty() && self.view != View::Before {
+            let wait = self.has_chart(self.link[i].as_ref()) && !self.link[i].as_ref().is_some_and(|l| matches!(self.solved.get(self.chart_of(l)), Some(Some(Err(_)))));
+            note(ui, if wait { "Evaluating the chart …" } else { "No correction for this photo, so “After” is unchanged" });
         }
         let full = ui.available_size();
         let wipe = self.view == View::Split && imgs.len() == 2;
@@ -2201,7 +2218,7 @@ impl App {
             for &j in &imgs {
                 let Some((_, t)) = &self.shown[j] else { continue };
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(match j { 0 => "Before: camera image", _ if finish => "After: color and finishing", _ => "After: color" }).size(12.0).color(DIM)).on_hover_text("Both images come from the camera preview. Only the color and, if switched on, the finishing are changed. The result in your raw editor may differ slightly.");
+                    ui.label(RichText::new(match j { 0 => "Before: camera image", _ if self.plain => "After: unchanged", _ if finish => "After: color and finishing", _ => "After: color" }).size(12.0).color(DIM)).on_hover_text("Both images come from the camera preview. Only the color and, if switched on, the finishing are changed. The result in your raw editor may differ slightly.");
                     hits.push(ui.add(egui::Image::new((t.id(), s * k)).sense(egui::Sense::click())));
                 });
             }
