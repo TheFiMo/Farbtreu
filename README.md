@@ -74,13 +74,32 @@ The derivation, the white balance solver, the camera profile and the print compe
 
 ## Accuracy: what to expect
 
-- **Validation against a genuine, manufactured color chart is still pending.** So far, colors are traced to a color fan deck and neutral to PTFE tape. Treat absolute color accuracy as unproven until then.
+### Is a home-printed chart good enough?
+
+Surprisingly often, yes. A first comparison with a new ColorChecker Passport, side by side in the same photos, shows how much each step contributes. Every row is a correction calculated from one chart and tested on the 24 patches of the ColorChecker:
+
+| Where the color values of the chart come from | Mean error (ΔE2000) |
+|---|---|
+| Printer's ICC profile only | 5.0 |
+| **ICC profile + neutral gray reference** | **4.0** |
+| Color fan deck + neutral gray reference | 3.5 |
+| The ColorChecker itself, for comparison | 2.1 |
+
+**A good ICC profile and some white plumber's tape get you most of the way.** The gray reference is the step that matters most and costs next to nothing. The fan deck improves the numbers a little more, but in the photo at the top of this page the difference is only ΔE 0.6 on average, which is practically invisible. Without the gray reference, the same photo turns visibly yellower (ΔE 2.1).
+
+The largest remaining errors are strong yellows and oranges, which come out too saturated.
+
+This is one printer, one print, one camera and one warm LED lamp (about 2500 K), averaged over six photos. The same test in daylight is still to come. Details: [How it works](docs/how-it-works.md#12-comparison-with-a-colorchecker).
+
+### Good to know
+
+- **The comparison above is a first check, not a full validation.** Colors are traced to a color fan deck and neutral to PTFE tape.
 - The low ΔE in the screenshot comes from the calibration photo itself. It shows that the fit is consistent, not how accurate the chart is.
 - A second print, compensated with the measurements of the first, reduced the largest blue deviation of the gray patches from 8.0 % to 2.1 %, both measured in the same photo.
 - Results are most reliable in daylight. Under artificial light, dyes and real-world pigments can shift differently (metamerism).
 - Prints fade. Store them in the dark and recalibrate from time to time.
 - Tested with one camera and one printer. Other Bayer cameras (NEF, NRW, DNG, ARW, CR2, CR3, RAF, ORF, RW2) should work but are untested. Chart photos in Nikon High Efficiency (HE/HE*) are not supported.
-- ColorChecker detection has only been tested on synthetic images.
+- A genuine ColorChecker Passport was found in all six test photos. SpyderCheckr detection has only been tested on synthetic images.
 
 ## Your data
 

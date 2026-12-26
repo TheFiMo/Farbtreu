@@ -71,7 +71,7 @@ A patch that misses its color by more than ΔE 10 and by more than five times th
 
 ### Simulation
 
-`src/sim.rs` renders all chart types through a pinhole camera: turned, tilted, folded, small, blurred, noisy, unevenly lit, reflecting and partly covered. `cargo test --release table -- --ignored --nocapture` prints the complete table. A genuine ColorChecker or SpyderCheckr has only been tested in this simulation so far.
+`src/sim.rs` renders all chart types through a pinhole camera: turned, tilted, folded, small, blurred, noisy, unevenly lit, reflecting and partly covered. `cargo test --release table -- --ignored --nocapture` prints the complete table. A genuine ColorChecker Passport has since been found in six out of six photos. The SpyderCheckr has only been tested in this simulation so far.
 
 ## 3. Neutral point
 
@@ -193,7 +193,35 @@ Keeper and goner are written as `xmpDM:pick` (1 or -1) and `xmpDM:good`. A remov
 
 - **Metamerism:** two surfaces can match in daylight and differ under LED light. One matrix cannot fix that, a chart in the same light only reduces it.
 - **Three channels:** a camera does not see like the human eye. No 3×3 matrix maps every spectrum correctly.
-- **Reference chain:** the result can never be better than the neutral reference and the color values of the chart. Validation against a genuine, manufactured chart is still pending.
+- **Reference chain:** the result can never be better than the neutral reference and the color values of the chart. A first comparison with a genuine ColorChecker follows below, the one in daylight is still pending.
+
+## 12. Comparison with a ColorChecker
+
+**Question:** how good is a chart whose color values are only predicted by the printer's ICC profile?
+
+**Setup:** a new ColorChecker Passport and a self-printed chart in the same plane, six photos, warm LED light of about 2500 K, no overexposed patches. The light falloff was estimated from the white card, the gray patches and the paper borders, and removed.
+
+**Method:** the matrix $`M`$ is calculated from the printed chart alone, including the neutral constraint and the reflection search described above. It is then applied to the 24 patches of the ColorChecker and compared with the manufacturer values. Brightness is matched on three gray patches, because only color is of interest here. Only the assumed color values of the printed chart change between the rows, the photos and raw readings are the same.
+
+| Color values of the printed chart | Neutral point | Mean ΔE2000 |
+|---|---|---|
+| ICC profile, absolute colorimetric | from the profile | 5.0 |
+| ICC profile, absolute colorimetric | calibrated gray patches | 4.0 |
+| Color fan deck | calibrated gray patches | 3.5 |
+| *ColorChecker, fitted to itself* | *its own gray patches* | *2.1* |
+
+The last row is the floor for a 3×3 matrix with this camera in this light. It is an advantage for the ColorChecker, because it is tested on the patches it was fitted to.
+
+**Effect on a real photo** (the one in the README, taken at dusk), compared with the correction based on the fan deck:
+
+| Color values | Mean ΔE2000 | Visible change |
+|---|---|---|
+| ICC profile and calibrated gray patches | 0.6 | practically none |
+| ICC profile only | 2.1 | yellower |
+
+**What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
+
+**Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. The measurement has not been repeated in daylight yet.
 
 ## Source files
 
