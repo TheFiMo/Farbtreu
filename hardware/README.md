@@ -23,4 +23,4 @@ Printers differ. These parameters control how tight the hinge is:
 | `detent_grip` | 0.6 mm | 0.5 mm if the halves do not clip together |
 | `bump_play` | −0.15 mm | −0.1 mm for an easier hinge, −0.2 mm for a stiffer one |
 
-**Status:** this version, with the tighter hinge and the larger pockets, has not been test-printed yet.
+**Status:** the hinge has been printed and works well with the default values. The larger pockets have not been printed yet.
