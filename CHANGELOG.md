@@ -1,12 +1,14 @@
-# Änderungen
+# Changelog
 
 ## 1.0.0 (2026-12-26)
 
-Erste veröffentlichte Fassung.
+First public version.
 
-- Testchart drucken, fotografieren, eichen und prüfen
-- ColorChecker mit 24 Feldern als Alternative
-- Szenen auf der Zeitleiste, Vorher/Nachher, Farbfit
-- Weißabgleich, Kameraprofil und XMP für Lightroom Classic und Camera Raw
-- Sicherung der ganzen Bibliothek in einen Ordner nach Wahl, Ordner im Programm verschiebbar
-- Windows-Installer (MSI) ohne Administratorrechte
+- Print, photograph, calibrate and check a test chart
+- 24-patch ColorChecker as an alternative
+- Scenes on a timeline, before/after view, color fit report
+- White balance, camera profile and XMP for Lightroom Classic and Camera Raw
+- Choice of library and backup folder at first start
+- Backup of the whole library, the folder can be moved from within the app
+- Windows installer (MSI) without administrator rights
+- Libraries from earlier German test versions are converted automatically

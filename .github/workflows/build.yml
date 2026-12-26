@@ -1,4 +1,4 @@
-# Prüft jede Änderung und baut Installationspakete. Pakete: Reiter "Actions" oder ein Tag v*.
+# Tests every change and builds the installers. Find them under "Actions" in the respective run.
 name: build
 on:
   workflow_dispatch:
@@ -22,14 +22,14 @@ jobs:
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
           rustup default stable-x86_64-pc-windows-gnu
       - run: cargo test --release --locked
-        env: { FARBTREU_HOME: "${{ runner.temp }}/farbtreu", FARBTREU_PROFILES: "${{ runner.temp }}/profile" }
-      - run: python werkzeuge/msi-bauen.py
+        env: { FARBTREU_HOME: "${{ runner.temp }}/farbtreu", FARBTREU_PROFILES: "${{ runner.temp }}/profiles" }
+      - run: python tools/build_msi.py
       - uses: actions/upload-artifact@v4
-        with: { name: Farbtreu-Windows, path: "ausgabe/*.msi" }
+        with: { name: Farbtreu-Windows, path: "dist/*.msi" }
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash dmg-bauen.sh
+      - run: bash build-dmg.sh
       - uses: actions/upload-artifact@v4
         with: { name: Farbtreu-macOS, path: "*.dmg" }

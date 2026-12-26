@@ -1,4 +1,4 @@
-//! Fotos einlesen, Szenen bilden, Korrekturen als Lightroom-Vorgaben ablegen, Dateien übertragen.
+//! Read photos, build scenes, store corrections as Lightroom settings, transfer files.
 use crate::chart::{Chart, home};
 use crate::core::*;
 use craft_metadata::{Orientation, extract};
@@ -16,25 +16,25 @@ pub struct Img {
 #[derive(Clone)]
 pub struct Photo {
     pub path: PathBuf,
-    /// Sekunden, Kamerauhr
+    /// Seconds, camera clock
     pub time: Option<i64>,
     pub model: String,
     pub info: String,
     pub thumb: Option<Img>,
-    /// Seriennummer des Charts auf dem Bild
+    /// Serial number of the chart in the photo
     pub chart: Option<u32>,
-    /// Lichtwert aus Blende, Zeit und ISO: wie hell die Szene war
+    /// Light value from aperture, shutter speed and ISO: how bright the scene was
     pub ev: Option<f64>,
-    /// Lichtfarbe laut Kamera: log2 des Verhältnisses der Verstärkung von Blau zu Rot, größer ist wärmer
+    /// Color of the light according to the camera: log2 of the blue to red gain ratio, larger is warmer
     pub warm: Option<f64>,
-    /// Weißabgleich der Kamera als Farbtemperatur und Tönung
+    /// White balance of the camera as temperature and tint
     pub kelvin: Option<(u32, i32)>,
     pub error: Option<String>,
 }
 pub fn is_raw(p: &Path) -> bool {
     p.extension().is_some_and(|e| RAW_EXT.contains(&e.to_string_lossy().to_lowercase().as_str()))
 }
-/// RAW-Dateien eines Ordners samt Unterordnern (Speicherkarte: DCIM/100NIKON usw.).
+/// RAW files in a folder and its subfolders (memory card: DCIM/100NIKON etc.).
 pub fn list(dir: &Path) -> Vec<PathBuf> {
     let (mut out, mut todo) = (vec![], vec![(dir.to_path_buf(), 0)]);
     while let Some((d, n)) = todo.pop() {
@@ -50,7 +50,7 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
     out.sort();
     out
 }
-/// Eingelegte Speicherkarte: Wechseldatenträger mit einem Ordner DCIM, wie ihn Kameras anlegen.
+/// Inserted memory card: a removable drive with a DCIM folder, as created by cameras.
 #[cfg(windows)]
 pub fn memory_card() -> Option<PathBuf> {
     #[link(name = "kernel32")]
@@ -61,7 +61,7 @@ pub fn memory_card() -> Option<PathBuf> {
     ('A'..='Z').find_map(|c| {
         let root = format!("{c}:\\");
         let w: Vec<u16> = root.encode_utf16().chain([0]).collect();
-        // SAFETY: nullterminierte Zeichenkette, die den Aufruf überlebt
+        // SAFETY: null-terminated string that outlives the call
         let removable = unsafe { GetDriveTypeW(w.as_ptr()) } == REMOVABLE;
         Some(PathBuf::from(root)).filter(|p| removable && p.join("DCIM").is_dir())
     })
@@ -80,7 +80,7 @@ fn decode_preview(b: &[u8], edge: u32) -> Option<image::DynamicImage> {
     let j = craft_raw::embedded_preview_covering(b, edge)?;
     image::load_from_memory(&j).ok()
 }
-/// Exif-Orientierung anwenden.
+/// Apply the Exif orientation.
 fn upright(im: image::DynamicImage, o: u16) -> image::DynamicImage {
     match o {
         2 => im.fliph(),
@@ -97,7 +97,7 @@ fn to_img(im: image::DynamicImage, edge: u32) -> Img {
     let im = im.thumbnail(edge, edge).to_rgb8();
     Img { w: im.width() as usize, h: im.height() as usize, rgb: im.into_raw() }
 }
-/// Standardprofil der Kamera, je Modell nur einmal gelesen.
+/// Standard profile of the camera, read only once per model.
 fn standard(model: &str) -> Option<std::sync::Arc<Vec<u8>>> {
     type Cache = std::collections::HashMap<String, Option<std::sync::Arc<Vec<u8>>>>;
     static SEEN: std::sync::Mutex<Option<Cache>> = std::sync::Mutex::new(None);
@@ -128,7 +128,7 @@ pub fn scan(path: &Path) -> Photo {
     }
     match decode_preview(&b, 1600) {
         Some(im) => {
-            // Kleine Charts sind nur in der grossen Vorschau lesbar (Marker ab etwa 25 px bei 3000 px Breite)
+            // Small charts are only readable in the large preview (markers from about 25 px at 3000 px width)
             p.chart = scan_chart(&im).or_else(|| {
                 let big = decode_preview(&b, 6000).filter(|l| l.width() > im.width() * 3 / 2)?;
                 let k = (big.width().max(big.height()) / 3000).max(1);
@@ -136,12 +136,12 @@ pub fn scan(path: &Path) -> Photo {
             });
             p.thumb = Some(to_img(upright(im, m.orientation.map_or(1, Orientation::to_exif)), 320));
         }
-        None => p.error = Some("Keine Vorschau in der Datei".into()),
+        None => p.error = Some("The file contains no preview".into()),
     }
     p
 }
 
-/// Charts in der Vorschau suchen. Liegen beide im Bild, zählt der Passport (Herstellerwerte).
+/// Look for charts in the preview. If both kinds are visible, the Passport counts (manufacturer values).
 fn scan_chart(im: &image::DynamicImage) -> Option<u32> {
     let c = im.to_rgb8();
     let lin: Vec<f32> = (0..256).map(|v| { let v = v as f32 / 255.0; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }).collect();
@@ -150,14 +150,14 @@ fn scan_chart(im: &image::DynamicImage) -> Option<u32> {
     find_passport(&half).or_else(|| find_chart(&Gray { w: half.w, h: half.h, px: g.into_raw() })).map(|f| f.serial)
 }
 
-/// Volle Auswertung des Chartfotos aus den RAW-Daten.
-/// `want`: dieses Chart nehmen, falls mehrere auf dem Foto liegen. Sonst das neueste geeichte.
+/// Full evaluation of the chart photo from the RAW data.
+/// `want`: use this chart if there are several in the photo. Otherwise the most recent calibrated one.
 pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<Correction, String> {
     let half = load(path)?;
     let own = find_charts(&Gray::from_half(&half));
     let seen: Vec<u32> = own.iter().map(|f| f.serial).collect();
     let f = find_passport(&half).or_else(|| pick(own, charts, want)).ok_or(NOT_FOUND)?;
-    let chart = charts.iter().find(|c| c.serial == f.serial).ok_or(format!("Keine Eichdaten für Chart {}", crate::chart::label(f.serial)))?;
+    let chart = charts.iter().find(|c| c.serial == f.serial).ok_or(format!("No calibration data for chart {}", crate::chart::label(f.serial)))?;
     let mut c = correction(&measure(&half, &f)?, chart, &half.model)?;
     c.sheet = Some(std::sync::Arc::new(sheet(&half, &f, &c)));
     c.seen = seen;
@@ -166,7 +166,7 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
     c.pick = chart.neutral_field().and_then(|(i, _)| {
         let (p, n) = (&chart.patches[i], c.neutral);
         let g = chart.gray.get(&p.id)?;
-        Some((format!("{} {}", p.id, crate::chart::nice(&p.name)), white_balance(std.as_ref()?, [n[0] * g[0], n[1], n[2] * g[1]])?))
+        Some((format!("{} {}", p.id, p.name), white_balance(std.as_ref()?, [n[0] * g[0], n[1], n[2] * g[1]])?))
     });
     Ok(c)
 }
@@ -174,25 +174,25 @@ fn pick(found: Vec<Found>, charts: &[Chart], want: Option<u32>) -> Option<Found>
     let gauged = |s: u32| charts.iter().any(|c| c.serial == s && !c.gray.is_empty());
     found.into_iter().max_by_key(|f| (Some(f.serial) == want, gauged(f.serial), f.serial))
 }
-const NOT_FOUND: &str = "Chart im RAW nicht gefunden (näher heran, nicht verdecken)";
+const NOT_FOUND: &str = "Chart not found in the RAW file (move closer, do not cover it)";
 fn load(path: &Path) -> Result<Half, String> {
     load_half(&fs::read(path).map_err(|e| e.to_string())?)
 }
-/// Misst einen eigenen Druck am Passport, der im selben Foto daneben liegt. Farbton und Sättigung kommen aus der
-/// Messung, das Helligkeitsniveau aus der bisherigen Referenz (das Licht ist nie überall gleich hell).
+/// Measures a self-printed chart against the Passport next to it in the same photo. Hue and saturation come from the
+/// measurement, the overall lightness from the previous reference (the light is never equally bright everywhere).
 pub fn remeasure(path: &Path, charts: &[Chart]) -> Result<Chart, String> {
     let b = load(path)?;
-    let p = find_passport(&b).ok_or("Passport nicht gefunden")?;
-    let f = find_chart(&Gray::from_half(&b)).ok_or("Eigenes Chart nicht gefunden: beide müssen im selben Foto liegen")?;
+    let p = find_passport(&b).ok_or("Passport not found")?;
+    let f = find_chart(&Gray::from_half(&b)).ok_or("Self-printed chart not found: both must be in the same photo")?;
     let k = correction(&measure(&b, &p)?, &crate::chart::passport(), &b.model)?;
     let m = measure(&b, &f)?;
-    let c = charts.iter().find(|c| c.serial == f.serial).cloned().ok_or("Keine Eichdaten für dieses Chart")?;
+    let c = charts.iter().find(|c| c.serial == f.serial).cloned().ok_or("No calibration data for this chart")?;
     absorb(c, &m, &k)
 }
-/// Übernimmt die mit `k` gemessenen Farben und die Graufeld-Eichung in das Chart.
+/// Writes the colors measured with `k` and the gray patch calibration to the chart.
 fn absorb(mut c: Chart, m: &Measured, k: &Correction) -> Result<Chart, String> {
     if m.ok.iter().any(|o| !o) {
-        return Err("Chart ist überbelichtet, bitte knapper belichten".into());
+        return Err("The chart is overexposed, please expose a little less".into());
     }
     let xyz: Vec<V3> = m.cam.iter().map(|v| mv(&RGB_XYZ, mv(&k.matrix, *v))).collect();
     let mut r: Vec<f64> = xyz.iter().zip(&c.patches).map(|(x, p)| lab_xyz(p.lab)[1] / x[1]).collect();
@@ -202,13 +202,13 @@ fn absorb(mut c: Chart, m: &Measured, k: &Correction) -> Result<Chart, String> {
         p.lab = xyz_lab(x.map(|v| v * s)).map(|v| (v * 100.0).round() / 100.0);
     }
     c.gray = (18..23).map(|i| (c.patches[i].id.clone(), [m.cam[i][0] / m.cam[i][1] / k.neutral[0], m.cam[i][2] / m.cam[i][1] / k.neutral[2]].map(|v| (v * 1e4).round() / 1e4))).collect();
-    c.reference = format!("Am ColorChecker Passport gemessen, {}", crate::chart::today());
+    c.reference = format!("Measured against a ColorChecker Passport, {}", crate::chart::today());
     Ok(c)
 }
-/// Eicht die Graufelder an einer neutralen Fläche. `u`, `v`: Lage im aufrechten Bild, 0..1.
+/// Calibrates the gray patches against a neutral surface. `u`, `v`: position in the upright image, 0..1.
 pub fn calibrate(path: &Path, u: f64, v: f64, charts: &[Chart], serial: u32) -> Result<Chart, String> {
     let b = load(path)?;
-    // genau das gewählte Chart eichen, nie stillschweigend ein anderes
+    // calibrate exactly the selected chart, never silently a different one
     let f = find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == serial).ok_or(NOT_FOUND)?;
     let (x, y) = match b.orient {
         2 => (1.0 - u, v),
@@ -220,34 +220,34 @@ pub fn calibrate(path: &Path, u: f64, v: f64, charts: &[Chart], serial: u32) -> 
         8 => (1.0 - v, u),
         _ => (u, v),
     };
-    let p = sample_spot(&b, (x * b.w as f64) as usize, (y * b.h as f64) as usize, 24); // rund 50 px breit: mittelt die Falten im Band
+    let p = sample_spot(&b, (x * b.w as f64) as usize, (y * b.h as f64) as usize, 24); // about 50 px wide: averages out folds in the tape
     if p[1] < 0.05 || p.iter().any(|c| *c > 0.95) {
-        return Err("Der gewählte Fleck ist zu dunkel oder überbelichtet".into());
+        return Err("The selected spot is too dark or overexposed".into());
     }
     let m = measure(&b, &f)?;
-    let mut c = charts.iter().find(|c| c.serial == f.serial).cloned().ok_or("Keine Eichdaten für dieses Chart")?;
+    let mut c = charts.iter().find(|c| c.serial == f.serial).cloned().ok_or("No calibration data for this chart")?;
     c.gray.clear();
-    // D6 (Grau 20) bleibt weg: Streulicht verfaelscht dunkle Felder
+    // D6 (gray 20) is left out: stray light distorts dark patches
     for i in 18..23 {
         if m.ok[i] {
             let e = [m.cam[i][0] / m.cam[i][1] / (p[0] / p[1]), m.cam[i][2] / m.cam[i][1] / (p[2] / p[1])];
             if e.iter().any(|v| !(0.8..1.25).contains(v)) {
-                return Err("Der gewählte Fleck ist nicht neutral. Bitte mitten auf das Neutralgrau klicken".into());
+                return Err("The selected spot is not neutral. Please click the middle of the neutral gray reference".into());
             }
             c.gray.insert(c.patches[i].id.clone(), e.map(|v| (v * 1e4).round() / 1e4));
         }
     }
     if c.gray.len() < 3 {
-        return Err("Zu viele Graufelder überbelichtet".into());
+        return Err("Too many gray patches are overexposed".into());
     }
-    // Farbton der Graufelder ist damit gemessen: Grundlage für den nächsten korrigierten Druck
+    // this also measures the hue of the gray patches: the basis for the next corrected print
     let k = correction(&m, &c, &b.model)?;
     for i in 18..24 {
         let l = xyz_lab(mv(&RGB_XYZ, mv(&k.matrix, m.cam[i])));
         c.patches[i].lab = [c.patches[i].lab[0], (l[1] * 100.0).round() / 100.0, (l[2] * 100.0).round() / 100.0];
     }
-    if !c.reference.contains("PTFE") && !c.reference.contains("Neutralgrau") {
-        c.reference += ", Graufelder am Neutralgrau gemessen";
+    if !c.reference.contains("neutral gray") {
+        c.reference += ", gray patches measured against neutral gray";
     }
     Ok(c)
 }
@@ -260,8 +260,8 @@ fn linear(v: u8) -> f64 {
 fn luma(p: V3) -> f64 {
     p.iter().zip(LUMA).map(|(v, w)| v * w).sum()
 }
-/// Farbänderung Kamerabild -> korrigiertes RAW als 3x3-Matrix, aus Mittelwerten grober Kacheln.
-/// Jede Kachel ist auf Helligkeit 1 gebracht: Belichtung und Kontrastkurve gehen nicht ein.
+/// Color change camera image -> corrected RAW as a 3x3 matrix, from the averages of coarse tiles.
+/// Every tile is normalized to luminance 1: exposure and contrast curve do not matter.
 fn color_change(j: &image::RgbImage, h: &Half, c: &Correction) -> Option<M3> {
     let (nx, ny) = (36usize, 24usize);
     let (jw, jh) = (j.width() as usize, j.height() as usize);
@@ -295,7 +295,7 @@ fn color_change(j: &image::RgbImage, h: &Half, c: &Correction) -> Option<M3> {
     if pairs.len() < 20 {
         return None;
     }
-    // Start: reiner Weissabgleich (Median je Kanal). Dorthin zieht die Regularisierung bei farbarmen Motiven.
+    // start: plain white balance (median per channel). Regularization pulls towards it when a scene has little color.
     let t0: V3 = std::array::from_fn(|i| {
         let mut r: Vec<f64> = pairs.iter().map(|(a, b)| b[i] / a[i].max(1e-3)).collect();
         r.sort_by(f64::total_cmp);
@@ -326,7 +326,7 @@ fn color_change(j: &image::RgbImage, h: &Half, c: &Correction) -> Option<M3> {
     }
     Some(t)
 }
-/// Ändert nur die Farbe. Helligkeit und Lage jedes Bildpunkts bleiben.
+/// Changes only the color. Luminance and position of every pixel stay the same.
 fn recolor(im: &mut image::RgbImage, t: &M3) {
     use rayon::prelude::*;
     im.par_chunks_mut(3).for_each(|p| {
@@ -338,11 +338,11 @@ fn recolor(im: &mut image::RgbImage, t: &M3) {
             return;
         }
         q = q.map(|x| x * y / yq);
-        // fast ausgefressenes Weiss hat im JPEG keine verlässliche Farbe mehr: neutral lassen statt einfärben
+        // almost clipped white has no reliable color left in the JPEG: keep it neutral instead of tinting it
         let (top, low) = (p.iter().max().copied().unwrap_or(0), p.iter().min().copied().unwrap_or(0));
         let k = ((f64::from(top) - 225.0) / 25.0).clamp(0.0, 1.0) * ((f64::from(low) - 185.0) / 30.0).clamp(0.0, 1.0);
         q = q.map(|x| x + (y - x) * k);
-        // ausserhalb des Bildschirmumfangs: Sättigung zurücknehmen statt Helligkeit ändern
+        // outside the display gamut: reduce saturation instead of changing luminance
         let hi = q.iter().fold(0f64, |a, b| a.max(*b));
         if hi > 1.0 {
             let k = (1.0 - y) / (hi - y);
@@ -351,20 +351,20 @@ fn recolor(im: &mut image::RgbImage, t: &M3) {
         (0..3).for_each(|i| p[i] = (encode(q[i]) * 255.0 + 0.5) as u8);
     });
 }
-/// Tonwerte je Foto: Belichtung in Blenden und Schwarzpunkt, wie auf den Reglern.
+/// Tones per photo: exposure in stops and black point, as on the sliders.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Tone {
     pub ev: f64,
     pub lights: i32,
     pub blacks: i32,
 }
-/// Lineares Licht (1 = Sättigung), auf das die hellsten 5 % gezogen werden. Am 25.12.2026 an der adaptiven Automatik des
-/// Raw-Programms gemessen: Sie hebt ein Zimmer mit Fenster um 1,6 Blenden, genau das ergibt dieser Wert.
+/// Linear light (1 = saturation) to which the brightest 5 % are raised. Measured against the adaptive auto tone of a
+/// raw editor: it lifts a room with a window by 1.6 stops, which is exactly what this value gives.
 const WHITE_GOAL: f64 = 0.38;
-/// mehr hebt nur noch Rauschen und macht aus Nacht Tag
+/// more would only raise noise and turn night into day
 const MAX_EV: f64 = 2.5;
-/// Reglerwert für Schwarz, der die Stufe `low` (0..1, sRGB) nach 0 bringt. An Grauverläufen gemessen: Bei -50 liegt der
-/// Schwarzpunkt bei etwa 0,055. Weiter geht es nicht, sonst verlieren dunkle Stoffe und Nebel ihre Zeichnung.
+/// Slider value for blacks that brings the level `low` (0..1, sRGB) to 0. Measured on gray ramps: at -50 the black
+/// point is at about 0.055. It goes no further, otherwise dark fabric and fog lose their detail.
 fn blacks_for(low: f64) -> i32 {
     -((50.0 * low / BLACK_CAP).round() as i32).clamp(0, 50)
 }
@@ -376,9 +376,9 @@ fn percentile(mut v: Vec<f32>, p: f64) -> f64 {
     let k = ((v.len() - 1) as f64 * p) as usize;
     f64::from(*v.select_nth_unstable_by(k, f32::total_cmp).1)
 }
-/// Erst Weiß, dann Schwarz: Belichtung, bis die hellsten 5 % hell sind, danach das dunkelste 1 % auf Schwarz.
-/// Aus dem RAW gerechnet und an der Helligkeit gemessen, nicht am stärksten Farbkanal: Bei Lampenlicht würde sonst
-/// ein kühles Fenster die Belichtung begrenzen. Was darüber hinausgeht, fangen die Lichter ab. Dunkler wird nie gemacht.
+/// White first, then black: raise the exposure until the brightest 5 % are bright, then put the darkest 1 % on black.
+/// Computed from the RAW and measured on luminance, not on the strongest channel: in lamp light, a cool window would
+/// otherwise limit the exposure. The highlights slider catches what goes beyond. Photos are never made darker.
 pub fn auto_tone(h: &Half, neutral: V3) -> Tone {
     let n = neutral.map(|v| v as f32);
     let px: Vec<[f32; 3]> = h.px.iter().step_by(23).map(|p| [0, 1, 2].map(|i| (p[i] / n[i]).clamp(0.0, 1.0))).collect();
@@ -387,8 +387,8 @@ pub fn auto_tone(h: &Half, neutral: V3) -> Tone {
     let top = percentile(px.iter().map(|p| p[0].max(p[1]).max(p[2])).collect(), 0.995) * ev.exp2();
     Tone { ev, lights: -((40.0 * top.max(1.0).log2()).round() as i32).clamp(0, 60), blacks: blacks_for(encode(base_curve(percentile(y, 0.01) * ev.exp2()))) }
 }
-/// Grundkurve der Raw-Entwicklung bei Belichtung 0, gemessen an fertig gerechneten Vorschauen und Kamerabildern der Z5 II.
-/// Oberhalb von 0,25 fortgesetzt.
+/// Base curve of raw development at exposure 0, measured on rendered previews and camera images of the Z5 II.
+/// Extrapolated above 0.25.
 fn base_curve(x: f64) -> f64 {
     const AT: [(f64, f64); 14] = [(0.0, 0.0), (0.002, 0.002), (0.004, 0.0046), (0.008, 0.011), (0.016, 0.0345), (0.03, 0.08), (0.06, 0.165), (0.1, 0.295), (0.15, 0.41), (0.25, 0.6), (0.4, 0.78), (0.55, 0.89), (0.75, 0.965), (1.0, 1.0)];
     let x = x.clamp(0.0, 1.0);
@@ -403,10 +403,10 @@ fn base_curve_inverse(y: f64) -> f64 {
     }
     (a + b) / 2.0
 }
-/// Weichzeichnen mit drei Kastenfiltern, Ränder fortgesetzt.
+/// Blur with three box filters, edges extended.
 fn blur(v: &[f32], w: usize, h: usize, rad: usize) -> Vec<f32> {
     use rayon::prelude::*;
-    // eine Richtung filtern und dabei Zeilen und Spalten tauschen
+    // filter in one direction and swap rows and columns on the way
     let pass = |v: &[f32], w: usize, h: usize| {
         let mut rows = vec![0f32; w * h];
         rows.par_chunks_mut(w).zip(v.par_chunks(w)).for_each(|(o, i)| {
@@ -428,8 +428,8 @@ fn blur(v: &[f32], w: usize, h: usize, rad: usize) -> Vec<f32> {
     }
     v
 }
-/// Vorschaubild in Anzeigegröße. Mit `look` samt Feinschliff: Weiß- und Schwarzpunkt, Kontrast, Schärfe.
-/// Angenähert an die Regler gleichen Namens, geändert wird nur die Helligkeit, nicht der Farbton.
+/// Preview at display size. With `look`, including finishing: white and black point, contrast, sharpness.
+/// Approximates the sliders of the same name; only luminance changes, not hue.
 pub fn display(im: &Img, w: usize, h: usize, look: Option<(Steps, Option<Tone>)>) -> Img {
     use rayon::prelude::*;
     let (w, h) = (w.clamp(1, im.w), h.clamp(1, im.h));
@@ -439,7 +439,7 @@ pub fn display(im: &Img, w: usize, h: usize, look: Option<(Steps, Option<Tone>)>
     let mut y: Vec<f32> = o.par_chunks(3).map(|p| encode(luma([linear(p[0]), linear(p[1]), linear(p[2])])) as f32).collect();
     let back = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     if let Some(t) = tone.filter(|_| s.auto) {
-        // Das Kamerabild hat schon eine Kurve: zurückrechnen, belichten, Lichter abfangen, Kurve wieder anwenden
+        // the camera image already has a curve: undo it, expose, recover highlights, apply the curve again
         if t.ev > 0.0 {
             let (gain, soft) = (t.ev.exp2(), f64::from(-t.lights) / 60.0);
             let lights = |x: f64| if x > 0.5 { x + (0.5 + 0.5 * (1.0 - (1.0 - 2.0 * x).exp()) - x) * soft } else { x };
@@ -460,7 +460,7 @@ pub fn display(im: &Img, w: usize, h: usize, look: Option<(Steps, Option<Tone>)>
     let sh = s.sharp as f32 * 0.005;
     let new: Vec<f32> = (0..y.len())
         .map(|i| {
-            // Schärfe erst ab einer Kante, damit Rauschen ruhig bleibt
+            // sharpen only from a certain edge strength, so that noise stays calm
             let e = y[i] - fine[i];
             let e = e * (e.abs() / 0.012).min(1.0);
             (curve(y[i]) + (e * sh).clamp(-0.04, 0.04)).clamp(0.0, 1.0)
@@ -482,7 +482,7 @@ pub fn display(im: &Img, w: usize, h: usize, look: Option<(Steps, Option<Tone>)>
     });
     Img { w, h, rgb: o.into_raw() }
 }
-/// Kamerabild und dasselbe Bild mit der Farbkorrektur, aufrecht.
+/// Camera image and the same image with the color correction, upright.
 pub fn preview(path: &Path, c: Option<&Correction>, matrix: bool) -> Result<(Option<Img>, Option<Img>, Option<Tone>), String> {
     let b = fs::read(path).map_err(|e| e.to_string())?;
     let o = extract(&b).orientation.map_or(1, Orientation::to_exif);
@@ -491,16 +491,16 @@ pub fn preview(path: &Path, c: Option<&Correction>, matrix: bool) -> Result<(Opt
     let show = |i: image::RgbImage| to_img(upright(i.into(), o), 1500);
     let Some(c) = c else { return Ok((Some(show(j)), None, None)) };
     let half = load_half(&b)?;
-    let t = color_change(&j, &half, c).ok_or("Farbvorschau nicht möglich: Bild zu dunkel oder überbelichtet")?;
-    // nur Weissabgleich: je Kanal ein Faktor, der dieselbe Fläche neutral macht wie die volle Korrektur
-    let t = if matrix { t } else { diag(mv(&inv(&t).ok_or("Farbvorschau nicht möglich")?, [1.0; 3]).map(|v| 1.0 / v.max(0.05))) };
+    let t = color_change(&j, &half, c).ok_or("No color preview possible: the image is too dark or overexposed")?;
+    // white balance only: one factor per channel that makes the same surface neutral as the full correction
+    let t = if matrix { t } else { diag(mv(&inv(&t).ok_or("No color preview possible")?, [1.0; 3]).map(|v| 1.0 / v.max(0.05))) };
     let mut n = j.clone();
     recolor(&mut n, &t);
     Ok((Some(show(j)), Some(show(n)), Some(auto_tone(&half, c.neutral))))
 }
 
-/// Ordnet jedem Foto das vorausgegangene Chartfoto derselben Kamera zu. Eine Pause von mehr als
-/// `gap` Minuten beginnt eine neue Szene, die ohne eigenes Chart unkorrigiert bleibt.
+/// Assigns to every photo the preceding chart photo of the same camera. A pause of more than
+/// `gap` minutes starts a new scene, which stays uncorrected without a chart of its own.
 pub fn assign(photos: &[Photo], gap: i64) -> Vec<Option<usize>> {
     let mut out = vec![None; photos.len()];
     let mut order: Vec<usize> = (0..photos.len()).collect();
@@ -525,8 +525,8 @@ pub fn assign(photos: &[Photo], gap: i64) -> Vec<Option<usize>> {
     out
 }
 
-/// Wie `assign`, aber Fotos ohne Chart bilden eigene Szenen: Sie zeigen auf das erste Foto ihrer Reihe.
-/// Eine Reihe endet nach `gap` Minuten Pause. Folgt vorher ein Chart derselben Kamera, gilt es auch für die Reihe davor.
+/// Like `assign`, but photos without a chart form scenes of their own: they point to the first photo of their run.
+/// A run ends after a pause of `gap` minutes. If a chart of the same camera follows before that, it also applies to the run before it.
 pub fn anchors(photos: &[Photo], gap: i64) -> Vec<usize> {
     let auto = assign(photos, gap);
     let mut order: Vec<usize> = (0..photos.len()).collect();
@@ -558,21 +558,21 @@ pub fn anchors(photos: &[Photo], gap: i64) -> Vec<usize> {
     out
 }
 
-/// Hinweis, dass ein Foto vermutlich in anderem Licht entstand als sein Chartfoto. Nur ein Verdacht: Die Kameraautomatik
-/// schwankt im selben Licht um bis zu 0,4 bei der Farbe und 2,5 Blenden, je nach Motiv.
+/// Hint that a photo was probably taken in different light than its chart photo. Only a suspicion: in the same light, the
+/// camera's automatic settings vary by up to 0.4 in color and 2.5 stops, depending on the subject.
 pub fn other_light(p: &Photo, chart: &Photo) -> Option<&'static str> {
     if p.model != chart.model || p.path == chart.path {
         return None;
     }
     if let (Some(a), Some(b)) = (p.warm, chart.warm) {
         if (a - b).abs() > 0.45 {
-            return Some(if a > b { "wärmer als am Chart" } else { "kühler als am Chart" });
+            return Some(if a > b { "warmer than at the chart" } else { "cooler than at the chart" });
         }
     }
     let d = p.ev? - chart.ev?;
-    (d.abs() > 3.0).then_some(if d > 0.0 { "viel heller als am Chart" } else { "viel dunkler als am Chart" })
+    (d.abs() > 3.0).then_some(if d > 0.0 { "much brighter than at the chart" } else { "much darker than at the chart" })
 }
-/// Kennung eines Fotos, die auch gilt, wenn die Karte einen anderen Laufwerksbuchstaben bekommt.
+/// Identifier of a photo that stays valid when the card gets a different drive letter.
 pub fn key(p: &Photo) -> String {
     format!("{}@{}", p.path.file_name().unwrap_or_default().to_string_lossy(), p.time.unwrap_or(0))
 }
@@ -585,8 +585,8 @@ fn camera_raw_dirs() -> (PathBuf, PathBuf) {
         (dirs::config_dir().unwrap_or_default().join("Adobe/CameraRaw/CameraProfiles"), std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_default().join("Adobe/CameraRaw/CameraProfiles"))
     }
 }
-/// Adobes Schreibweise des Kameranamens, z. B. "NIKON Z5_2" -> "Nikon Z 5 2".
-/// Lightroom zeigt ein Profil nur, wenn sie exakt stimmt.
+/// Adobe's spelling of the camera name, e.g. "NIKON Z5_2" -> "Nikon Z 5 2".
+/// Lightroom shows a profile only if it matches exactly.
 pub fn adobe_model(model: &str) -> String {
     let key = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let want = key(model);
@@ -604,20 +604,20 @@ pub fn adobe_model(model: &str) -> String {
         _ => m,
     }
 }
-/// Die sichtbaren, schaltbaren Schritte.
+/// The visible steps that can be switched on and off.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Steps {
-    /// Farbmatrix; aus = Adobes Farben, nur Weissabgleich
+    /// Color matrix; off = Adobe's colors, white balance only
     pub matrix: bool,
     pub linear: bool,
-    /// neuer Name, damit der Standardwert auch bei älteren Einstellungen greift
-    #[serde(rename = "objektiv")]
+    /// renamed so that the default also applies to older settings
+    #[serde(alias = "objektiv")]
     pub lens: bool,
     pub ca: bool,
-    /// Feinschliff: Werte wie auf den Reglern im Raw-Programm
+    /// Finishing: values as on the sliders in the raw editor
     pub finish: bool,
-    /// Weiss- und Schwarzpunkt je Foto
+    /// White and black point per photo
     pub auto: bool,
     pub contrast: i32,
     pub sharp: i32,
@@ -627,27 +627,27 @@ impl Default for Steps {
         Steps { matrix: true, linear: false, lens: true, ca: false, finish: true, auto: true, contrast: 20, sharp: 60 }
     }
 }
-/// Adobes Standardprofil der Kamera, falls Lightroom oder Camera Raw installiert ist.
+/// Adobe's standard profile of the camera, if Lightroom or Camera Raw is installed.
 pub fn adobe_profile(camera: &str) -> Option<PathBuf> {
     let p = camera_raw_dirs().1.join("Adobe Standard").join(format!("{} Adobe Standard.dcp", adobe_model(camera)));
     p.exists().then_some(p)
 }
-/// Profilname je Chartfoto und Einstellung: Ein zweiter Lauf ersetzt dasselbe Profil, andere Schritte
-/// ergeben ein eigenes, damit sich schon importierte Fotos nicht unbemerkt ändern.
+/// Profile name per chart photo and setting: a second run replaces the same profile, other steps
+/// give a separate one, so that photos already imported do not change unnoticed.
 pub fn profile_name(shot: &Photo, serial: u32, st: Steps) -> String {
     let t = shot.time.unwrap_or(0);
     let (d, s) = (crate::chart::date(t.div_euclid(86400)), t.rem_euclid(86400));
     let stem = shot.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let kind = match (st.matrix, st.linear) { (true, false) => " Farben", (true, true) => " Farben linear", (false, true) => " Standard linear", (false, false) => return "Adobe Standard".into() };
+    let kind = match (st.matrix, st.linear) { (true, false) => " Color", (true, true) => " Color linear", (false, true) => " Standard linear", (false, false) => return "Adobe Standard".into() };
     format!("Farbtreu {d} {:02}.{:02} {} {stem}{kind}", s / 3600, s / 60 % 60, crate::chart::label(serial))
 }
 pub fn profile_dir() -> PathBuf {
     std::env::var_os("FARBTREU_PROFILES").map(PathBuf::from).unwrap_or_else(|| camera_raw_dirs().0)
 }
-/// Früher geschriebene Farbtreu-Profile auf den lesbaren Aufbau umstellen. Farbwerte bleiben gleich.
+/// Convert older Farbtreu profiles to the readable layout. Color values stay the same.
 pub fn renew_profiles() -> usize {
     let mut n = 0;
-    for dir in [profile_dir(), home().join("profile")] {
+    for dir in [profile_dir(), home().join("profiles")] {
         for p in fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
             let own = p.file_name().is_some_and(|f| f.to_string_lossy().starts_with("Farbtreu ")) && p.extension().is_some_and(|e| e == "dcp");
             if let (true, Some(b)) = (own, fs::read(&p).ok().and_then(|b| crate::core::dcp_renew(&b))) {
@@ -657,7 +657,7 @@ pub fn renew_profiles() -> usize {
     }
     n
 }
-/// Schreibt das Kameraprofil. None: Es genügt das vorhandene Standardprofil.
+/// Writes the camera profile. None: the existing standard profile is enough.
 pub fn install_profile(c: &Correction, name: &str, s: Steps) -> Result<Option<PathBuf>, String> {
     if !s.matrix && !s.linear {
         return Ok(None);
@@ -665,16 +665,16 @@ pub fn install_profile(c: &Correction, name: &str, s: Steps) -> Result<Option<Pa
     let dir = profile_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let std = adobe_profile(&c.camera).map(fs::read).transpose().map_err(|e| e.to_string())?;
-    let bytes = if s.matrix { dcp(c, name, &adobe_model(&c.camera), s.linear, std.as_deref())? } else { dcp_standard_linear(name, &std.ok_or("Standardprofil für diese Kamera fehlt")?)? };
+    let bytes = if s.matrix { dcp(c, name, &adobe_model(&c.camera), s.linear, std.as_deref())? } else { dcp_standard_linear(name, &std.ok_or("The standard profile for this camera is missing")?)? };
     let p = dir.join(format!("{name}.dcp"));
     fs::write(&p, &bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-    // Kopie zum Weitergeben und Sichern
-    let own = home().join("profile");
+    // copy for sharing and backup
+    let own = home().join("profiles");
     fs::create_dir_all(&own).and_then(|()| fs::write(own.join(format!("{name}.dcp")), &bytes)).map_err(|e| e.to_string())?;
     Ok(Some(p))
 }
 
-/// Setzt Profil und Weissabgleich im XMP. Alle anderen Angaben eines vorhandenen XMP bleiben erhalten.
+/// Sets profile and white balance in the XMP. All other entries of an existing XMP are kept.
 fn signed(v: i32) -> String {
     if v == 0 { "0".into() } else { format!("{v:+}") }
 }
@@ -688,11 +688,11 @@ pub fn xmp(old: Option<&str>, profile: &str, wb: (u32, i32), s: Steps, tone: Opt
         set.push(("AutoLateralCA", "1".into()));
     }
     let look = [("Contrast2012", signed(s.contrast)), ("Sharpness", s.sharp.to_string()), ("SharpenRadius", "+1.0".into()), ("SharpenDetail", "25".into()), ("SharpenEdgeMasking", "20".into())];
-    // ausgeschaltet: einen früher von Farbtreu geschriebenen Feinschliff entfernen, eigene Werte bleiben
+    // switched off: remove finishing written earlier by Farbtreu, the user's own values stay
     let has = |k: &str, v: &str| old.is_some_and(|o| o.contains(&format!("crs:{k}=\"{v}\"")));
     let mut drop: Vec<&str> = vec![];
     if s.finish {
-        // Klarheit stammt aus Version 0.6.0
+        // Clarity dates from version 0.6.0
         if has("Clarity2012", "+12") && has("Contrast2012", "+20") {
             drop.push("Clarity2012");
         }
@@ -718,17 +718,17 @@ pub fn xmp(old: Option<&str>, profile: &str, wb: (u32, i32), s: Steps, tone: Opt
     for k in set.iter().map(|x| x.0).chain(["CameraProfileDigest", "HasSettings"]).chain(drop) {
         while let Some(i) = s.find(&format!("crs:{k}=\"")) {
             let v = i + k.len() + 6;
-            let e = v + s[v..].find('"').ok_or("XMP beschädigt")? + 1;
+            let e = v + s[v..].find('"').ok_or("The XMP file is damaged")? + 1;
             s.replace_range(i..e, "");
         }
         while let Some(i) = s.find(&format!("<crs:{k}>")) {
             let end = format!("</crs:{k}>");
-            let e = i + s[i..].find(&end).ok_or("XMP beschädigt")? + end.len();
+            let e = i + s[i..].find(&end).ok_or("The XMP file is damaged")? + end.len();
             s.replace_range(i..e, "");
         }
     }
-    let i = s.find("<rdf:Description").ok_or("XMP ohne rdf:Description")? + "<rdf:Description".len();
-    let e = i + s[i..].find('>').ok_or("XMP beschädigt")?;
+    let i = s.find("<rdf:Description").ok_or("XMP without rdf:Description")? + "<rdf:Description".len();
+    let e = i + s[i..].find('>').ok_or("The XMP file is damaged")?;
     let ns = if s[i..e].contains("xmlns:crs=") { "" } else { "\n   xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"" };
     let pv = if s.contains("crs:ProcessVersion") { "" } else { "\n   crs:ProcessVersion=\"15.4\"" };
     s.insert_str(i, &format!("{ns}{pv}{attrs}\n   crs:HasSettings=\"True\""));
@@ -744,15 +744,15 @@ pub enum Mode {
 pub struct Item {
     pub path: PathBuf,
     pub time: Option<i64>,
-    /// Profilname, Weißabgleich und Kamera-RGB von Neutral
+    /// Profile name, white balance and camera RGB of neutral
     pub profile: Option<(String, (u32, i32), V3)>,
     pub steps: Steps,
 }
 fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
     Ok(fs::metadata(a)?.len() == fs::metadata(b)?.len() && fs::read(a)? == fs::read(b)?)
 }
-/// Überträgt ein Foto und legt das XMP daneben. Überschreibt nie ein fremdes Foto und löscht das
-/// Original erst, wenn Kopie und XMP geprüft im Ziel liegen.
+/// Transfers a photo and stores the XMP next to it. Never overwrites someone else's photo and deletes the
+/// original only once copy and XMP have been verified at the destination.
 pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<PathBuf, String> {
     let err = |e: std::io::Error| format!("{}: {e}", it.path.display());
     let src_x = ["xmp", "XMP"].map(|e| it.path.with_extension(e)).into_iter().find(|p| p.exists());
@@ -761,7 +761,7 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
     if mode != Mode::InPlace {
         let mut dir = target.to_path_buf();
         if by_day {
-            let d = it.time.map_or("ohne Datum".into(), |t| crate::chart::date(t.div_euclid(86400)));
+            let d = it.time.map_or("no date".into(), |t| crate::chart::date(t.div_euclid(86400)));
             dir = if d.len() == 10 { dir.join(&d[..4]).join(d) } else { dir.join(d) };
         }
         fs::create_dir_all(&dir).map_err(err)?;
@@ -771,7 +771,7 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
             if dst == it.path {
                 break;
             }
-            // Name reservieren: scheitert, wenn die Datei schon existiert, auch bei parallelen Kopien
+            // reserve the name: fails if the file already exists, even with parallel copies
             match fs::OpenOptions::new().write(true).create_new(true).open(&dst) {
                 Ok(f) => {
                     drop(f);
@@ -793,17 +793,17 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
                 same(&it.path, &dst)
             });
             if !matches!(r, Ok(true)) {
-                let _ = fs::remove_file(&dst); // nur die eben selbst angelegte, unvollstaendige Kopie
-                return Err(r.err().map_or(format!("{}: Kopie weicht ab", it.path.display()), err));
+                let _ = fs::remove_file(&dst); // only the incomplete copy we have just created
+                return Err(r.err().map_or(format!("{}: the copy differs", it.path.display()), err));
             }
         }
     }
     let dst_x = dst.with_extension("xmp");
-    // ein im Ziel schon vorhandenes XMP (spaetere Lightroom-Bearbeitung) hat Vorrang
+    // an XMP that already exists at the destination (later Lightroom edits) takes precedence
     let base = if dst_x.exists() { Some(dst_x.clone()) } else { src_x.clone() };
     let old = base.map(fs::read_to_string).transpose().map_err(err)?;
     if let Some((p, wb, neutral)) = &it.profile {
-        // auch ausgeschaltet nötig, um früher geschriebene eigene Werte zu erkennen
+        // needed even when switched off, to recognize our own earlier values
         let tone = if (it.steps.finish && it.steps.auto) || old.as_ref().is_some_and(|o| o.contains("crs:Exposure2012=")) { Some(auto_tone(&load(&dst)?, *neutral)) } else { None };
         if dst_x.exists() && !dst.with_extension("xmp.bak").exists() {
             fs::copy(&dst_x, dst.with_extension("xmp.bak")).map_err(err)?;
@@ -833,18 +833,18 @@ mod tests {
     fn move_keeps_data_and_never_overwrites() {
         let (a, b) = (dir("a"), dir("b"));
         let src = a.join("X.NEF");
-        fs::write(&src, b"neu").unwrap();
+        fs::write(&src, b"new").unwrap();
         fs::write(a.join("X.xmp"), "<rdf:Description rdf:about=\"\" xmlns:crs=\"u\" crs:Tint=\"+3\" xmp:Rating=\"4\"/>").unwrap();
-        fs::write(b.join("X.NEF"), b"fremd").unwrap();
+        fs::write(b.join("X.NEF"), b"other").unwrap();
         let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() } };
         let d = transfer(&it, Mode::Move, &b, false).unwrap();
         assert_eq!(d, b.join("X_2.NEF"));
-        assert_eq!((fs::read(&d).unwrap(), fs::read(b.join("X.NEF")).unwrap()), (b"neu".to_vec(), b"fremd".to_vec()));
+        assert_eq!((fs::read(&d).unwrap(), fs::read(b.join("X.NEF")).unwrap()), (b"new".to_vec(), b"other".to_vec()));
         assert!(!src.exists());
         let x = fs::read_to_string(b.join("X_2.xmp")).unwrap();
         assert!(x.contains("Rating=\"4\"") && x.contains("crs:Tint=\"+10\"") && !x.contains("+3") && x.contains("P &amp; Q"), "{x}");
         assert_eq!(x, xmp(Some(&x), "P & Q", (5350, 10), it.steps, None).map(|y| { assert_eq!((y.matches("crs:Tint").count(), y.matches("LensProfileEnable").count()), (1, 1)); x.clone() }).unwrap());
-        // Quelle = Ziel darf nichts loeschen
+        // source = destination must not delete anything
         let it = Item { path: d.clone(), time: None, profile: None, steps: Steps::default() };
         assert_eq!(transfer(&it, Mode::Move, &b, false).unwrap(), d);
         assert!(d.exists() && b.join("X_2.xmp").exists());
@@ -856,16 +856,16 @@ mod tests {
         assert_eq!(assign(&v, 60), [None, Some(1), Some(1), Some(3), Some(3), None]);
         let v = [p(0, None), p(1, None), p(5, Some(1)), p(6, None), p(200, None), p(201, None), p(300, None)];
         assert_eq!(anchors(&v, 60), [2, 2, 2, 2, 4, 4, 6]);
-        // nach langer Pause gehört das Chart nicht mehr dazu
+        // after a long pause the chart no longer applies
         assert_eq!(anchors(&[p(0, None), p(90, Some(1)), p(91, None)], 60), [0, 1, 1]);
-        // Hinweis auf anderes Licht: echte Werte aus Tageslicht- und Lampenserien
+        // hint for different light: real values from daylight and lamp light series
         let l = |t: i64, ev: f64, warm: Option<f64>| Photo { ev: Some(ev), warm, ..p(t, None) };
         assert_eq!(other_light(&l(1, 4.9, Some(-0.21)), &l(0, 7.3, Some(-0.28))), None);
         assert_eq!(other_light(&l(1, 5.3, Some(0.24)), &l(0, 5.3, Some(0.61))), None);
-        assert_eq!(other_light(&l(1, 5.3, Some(1.09)), &l(0, 5.3, Some(-0.21))), Some("wärmer als am Chart"));
-        assert_eq!(other_light(&l(1, 11.0, None), &l(0, 5.3, None)), Some("viel heller als am Chart"));
+        assert_eq!(other_light(&l(1, 5.3, Some(1.09)), &l(0, 5.3, Some(-0.21))), Some("warmer than at the chart"));
+        assert_eq!(other_light(&l(1, 11.0, None), &l(0, 5.3, None)), Some("much brighter than at the chart"));
     }
-    /// Gerendertes Chart muss erkannt werden, und Lightroom muss Neutral als R=G=B sehen.
+    /// A rendered chart must be detected, and Lightroom must see neutral as R=G=B.
     #[test]
     fn rendered_chart_and_profile() {
         let r = crate::chart::render(7, "t", "", Path::new("testdata/srgb.icc"), None, false).unwrap();
@@ -877,26 +877,26 @@ mod tests {
         let c = Correction { serial: 7, chart_name: String::new(), camera: "k".into(), matrix: [[2.0 / 0.45, -0.5, -0.5 / 0.6], [-0.3 / 0.45, 1.6, -0.3 / 0.6], [0.0, -0.4, 1.4 / 0.6]], neutral: n, ..Default::default() };
         let d = craft_raw::dcp::parse_dcp(&dcp(&c, "p", "Nikon Z 5 2", true, None).unwrap()).unwrap().color;
         let fm = mv(&d.forward_matrix[0].unwrap(), [1.0; 3]);
-        // Weiss bei 5000 K / +10 ergibt genau den Neutralpunkt
+        // white at 5000 K / +10 gives exactly the neutral point
         let w = mv(&d.color_matrix[0].unwrap(), [0.345749 / 0.358837, 1.0, (1.0 - 0.345749 - 0.358837) / 0.358837]);
         assert!((0..3).all(|i| (fm[i] - D50[i]).abs() < 1e-4 && (w[i] / w[1] - n[i]).abs() < 2e-3), "{fm:?} {w:?}");
     }
-    /// Korrigierter Druck: Graufelder neutral, Farben nah am Soll.
+    /// Corrected print: gray patches neutral, colors close to the target.
     #[test]
     fn corrected_print_hits_targets() {
         let base: Chart = serde_json::from_str(include_str!("../testdata/chart.json")).unwrap();
-        // braucht ein echtes Druckerprofil, das hier aus Lizenzgründen nicht beiliegt
-        let Some(icc) = std::env::var_os("FARBTREU_TEST_ICC").map(PathBuf::from) else { return println!("übersprungen: FARBTREU_TEST_ICC nicht gesetzt") };
+        // needs a real printer profile, which is not included for license reasons
+        let Some(icc) = std::env::var_os("FARBTREU_TEST_ICC").map(PathBuf::from) else { return println!("skipped: FARBTREU_TEST_ICC is not set") };
         let icc = icc.as_path();
         let r = crate::chart::render(2, "t", "", icc, Some(&base), false).unwrap();
-        for (n, s, l) in &r.expect { println!("{n:<14} Soll {s:?} erwartet {l:.1?} dE {:.2}", de2000(*s, *l)); }
+        for (n, s, l) in &r.expect { println!("{n:<14} target {s:?} expected {l:.1?} dE {:.2}", de2000(*s, *l)); }
         assert!(r.expect[18..23].iter().all(|(_, _, l)| l[1].hypot(l[2]) < 1.0));
         assert!(r.expect.iter().map(|(_, s, l)| de2000(*s, *l)).sum::<f64>() / 24.0 < 1.0);
         let g = crate::chart::render(2, "t", "", icc, Some(&base), true).unwrap();
-        println!("Graukarte {:?} Geraet {:?}", g.expect, g.rgb.get_pixel(800, 500));
+        println!("Gray card {:?} device {:?}", g.expect, g.rgb.get_pixel(800, 500));
         assert!(g.expect[0].2[1].hypot(g.expect[0].2[2]) < 1.0);
     }
-    /// Künstliches Passport-Foto: schräg, verrauscht, in Kamerafarben, auf gemustertem Tisch, in vier Drehungen.
+    /// Synthetic Passport photo: tilted, noisy, in camera colors, on a patterned table, in four rotations.
     #[test]
     fn passport_is_found_and_measured() {
         let c = crate::chart::passport();
@@ -925,14 +925,14 @@ mod tests {
                 });
             }
             let b = Half { w, h, px, orient: 1, model: "k".into() };
-            let f = find_passport(&b).expect("nicht gefunden");
+            let f = find_passport(&b).expect("not found");
             let k = correction(&measure(&b, &f).unwrap(), &c, "k").unwrap();
-            println!("Drehung {turn}: dE {:.2} max {:.2} neutral {:.3?}", k.mean(), k.max(), k.neutral);
+            println!("rotation {turn}: dE {:.2} max {:.2} neutral {:.3?}", k.mean(), k.max(), k.neutral);
             assert!(k.mean() < 0.5 && k.max() < 1.5);
         }
     }
 
-    /// Weißabgleich in K und Tönung: bekannte Lichtarten, Hin- und Rückweg, und das eigene Profil trifft Neutral.
+    /// White balance in K and tint: known illuminants, round trip, and our own profile hits neutral.
     #[test]
     fn white_balance_is_real_and_editable() {
         for (xy, t) in [([0.3457, 0.3585], 5003.0), ([0.3127, 0.3290], 6504.0), ([0.4476, 0.4074], 2856.0)] {
@@ -946,7 +946,7 @@ mod tests {
                 assert!((a / t - 1.0).abs() < 2e-3 && (b - i).abs() < 0.6, "{t} {i}: {a} {b}");
             }
         }
-        let Some(a) = adobe_profile("NIKON Z5_2") else { return println!("übersprungen: kein Standardprofil") };
+        let Some(a) = adobe_profile("NIKON Z5_2") else { return println!("skipped: no standard profile") };
         let a = fs::read(a).unwrap();
         for n in [[0.5626, 1.0, 0.7299], [0.4615, 1.0, 0.8881], [0.80, 1.0, 0.40]] {
             let wb = white_balance(&a, n).unwrap();
@@ -954,29 +954,29 @@ mod tests {
             c.wb = Some(wb);
             let p = craft_raw::dcp::parse_dcp(&dcp(&c, "p", "Nikon Z 5 2", false, Some(&a)).unwrap()).unwrap().color;
             let m = neutral_at(&p, f64::from(wb.0), f64::from(wb.1)).unwrap();
-            println!("{n:?} -> {wb:?}, Neutral {m:.4?}");
+            println!("{n:?} -> {wb:?}, neutral {m:.4?}");
             assert!((0..3).all(|k| (m[k] / n[k] - 1.0).abs() < 4e-3));
             let w = mv(&p.forward_matrix[1].unwrap(), [1.0; 3]);
             assert!((0..3).all(|k| (w[k] - D50[k]).abs() < 1e-4));
         }
     }
 
-    /// Weißpunkt zieht hoch, Schwarzpunkt herunter, Grau bleibt grau, abschaltbar, eigene Werte bleiben.
+    /// White point pulls up, black point down, gray stays gray, can be switched off, the user's own values stay.
     #[test]
     fn finish_stretches_and_is_removable() {
-        // Verlauf von 4 bis 40 % Sättigung, Farbstich wie eine echte Kamera
+        // gradient from 4 to 40 % saturation, color cast like a real camera
         let n = [0.5, 1.0, 0.7];
         let half = |lo: f64, hi: f64| Half { w: 300, h: 200, px: (0..60000).map(|i| n.map(|c| (c * (lo + (hi - lo) * (i % 300) as f64 / 299.0)) as f32)).collect(), orient: 1, model: String::new() };
         let t = auto_tone(&half(0.04, 0.4), n);
-        println!("{t:?}, dunkel {:?}, voll {:?}", auto_tone(&half(0.0, 0.02), n), auto_tone(&half(0.0, 1.0), n));
+        println!("{t:?}, dark {:?}, full {:?}", auto_tone(&half(0.0, 0.02), n), auto_tone(&half(0.0, 1.0), n));
         assert!(t.ev <= 0.05 && t.blacks < -30);
         let t = auto_tone(&half(0.001, 0.2), n);
         assert!((t.ev - 1.0).abs() < 0.06 && t.lights == 0 && t.blacks < 0);
-        // warmes Licht, kühles Fenster: Blau darf die Belichtung nicht begrenzen, die Lichter fangen es ab
+        // warm light, cool window: blue must not limit the exposure, the highlights slider catches it
         let mut win = half(0.0, 0.2);
         win.px.iter_mut().skip(1).step_by(50).for_each(|p| *p = [0.1, 0.25, 0.7]);
         let w = auto_tone(&win, n);
-        println!("Fenster {w:?}");
+        println!("window {w:?}");
         assert!(w.ev > 0.9 && w.lights < -10);
         let full = auto_tone(&half(0.0, 1.0), n);
         assert!(auto_tone(&half(0.0, 0.02), n).ev == MAX_EV && full.ev == 0.0);
@@ -1023,13 +1023,13 @@ mod tests {
     }
 
     #[test]
-    fn profil_aufbau() {
+    fn old_profiles_are_converted() {
         let c = Correction { matrix: [[1.6, -0.5, -0.1], [-0.2, 1.4, -0.2], [0.0, -0.4, 1.4]], neutral: [0.5, 1.0, 0.7], ..Default::default() };
         let b = crate::core::dcp(&c, "Farbtreu Test", "Nikon Z 5 2", true, None).unwrap();
         assert_eq!(&b[..8], b"IIRC\x08\0\0\0");
         let p = craft_raw::dcp::parse_dcp(&b).unwrap();
         assert_eq!((p.name.as_str(), p.camera_model.as_str()), ("Farbtreu Test", "Nikon Z 5 2"));
-        // alter Aufbau -> neuer Aufbau, gleiche Werte
+        // old layout -> new layout, same values
         let old = craft_raw::dcp::write_dcp(&p).unwrap();
         let new = crate::core::dcp_renew(&old).unwrap();
         assert_eq!((&new[..8], new.len()), (&b[..8], b.len()));

@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Farbtreu: Testchart drucken, Szenen erkennen, Farbkorrektur für den Raw-Entwickler ablegen, Fotos übertragen.
+//! Farbtreu: print a test chart, detect scenes, store color corrections for the raw editor, transfer photos.
 mod chart;
 mod guide;
 mod core;
@@ -24,20 +24,20 @@ fn main() -> eframe::Result {
         check(&args[1..]);
         return Ok(());
     }
-    // farbtreu --light DATEI …: Lichtwert und Lichtfarbe, wie sie für den Hinweis „anderes Licht“ verwendet werden
+    // farbtreu --light FILE ...: light value and light color as used for the "Different light?" hint
     if args.first().is_some_and(|a| a == "--light") {
         args[1..].par_iter().map(|f| scene::scan(Path::new(f))).collect::<Vec<_>>().iter().for_each(|p| println!("{} {:?} EV {:.1?} warm {:.2?} {:?}", p.path.file_name().unwrap_or_default().to_string_lossy(), p.time, p.ev, p.warm, p.chart));
         return Ok(());
     }
-    // farbtreu --gauge DATEI.NEF U V NUMMER zeigen|speichern: Graufelder eichen (Lage des Neutralgraus im aufrechten Bild, 0..1)
+    // farbtreu --gauge FILE.NEF U V SERIAL show|save: calibrate gray patches (position of the neutral reference in the upright image, 0..1)
     if let [a, f, u, v, n, save] = args.as_slice() {
         if a == "--gauge" {
             match scene::calibrate(Path::new(f), u.parse().unwrap_or(0.0), v.parse().unwrap_or(0.0), &chart::load_all().unwrap_or_default(), n.parse().unwrap_or(0)) {
                 Ok(c) => {
                     println!("{} {:.4?}", label(c.serial), c.gray);
                     c.patches[18..].iter().for_each(|p| println!("  {} {:<8} {:.2?}", p.id, p.name, p.lab));
-                    if save == "speichern" {
-                        println!("gespeichert: {:?}", c.save());
+                    if save == "save" {
+                        println!("saved: {:?}", c.save());
                     }
                 }
                 Err(e) => println!("{e}"),
@@ -45,30 +45,30 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     }
-    // farbtreu --render DATEI.png PROFIL.icc BASIS(0=keine) chart|karte: Druckdatei schreiben, nichts drucken
+    // farbtreu --render FILE.png PROFILE.icc BASE(0=none) chart|card: write the print file, print nothing
     if let [a, out, icc, base, kind] = args.as_slice() {
         if a == "--render" {
             let all = chart::load_all().unwrap_or_default();
             let b = base.parse::<u32>().ok().filter(|b| *b > 0).and_then(|b| all.iter().find(|c| c.serial == b));
-            match chart::render(2, "Korrigiert", "", Path::new(icc), b, kind == "karte").and_then(|r| chart::save_png(&r.rgb, Path::new(out)).map(|()| r.expect)) {
-                Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} Soll {s:?} erwartet {l:.1?}")),
+            match chart::render(2, "Corrected", "", Path::new(icc), b, kind == "card").and_then(|r| chart::save_png(&r.rgb, Path::new(out)).map(|()| r.expect)) {
+                Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} target {s:?} expected {l:.1?}")),
                 Err(e) => println!("{e}"),
             }
             return Ok(());
         }
     }
-    // farbtreu --new NUMMER BASIS(0=keine) PROFIL.icc DRUCKER NAME DATEI.png: Chart anlegen und Druckdatei schreiben
+    // farbtreu --new SERIAL BASE(0=none) PROFILE.icc PRINTER NAME FILE.png: create a chart and write the print file
     if let [a, serial, base, icc, printer, name, out] = args.as_slice() {
         if a == "--new" {
             let all = chart::load_all().unwrap_or_default();
             let (serial, base) = (serial.parse().unwrap_or(0), base.parse::<u32>().unwrap_or(0));
             if !(1..=chart::MAX_SERIAL).contains(&serial) || all.iter().any(|c| c.serial == serial) {
-                println!("Nummer ungültig oder schon vergeben");
+                println!("Serial number invalid or already used");
                 std::process::exit(1);
             }
             let b = all.iter().find(|c| base > 0 && c.serial == base);
             match chart::render(serial, name, printer, Path::new(icc), b, false).and_then(|r| chart::save_png(&r.rgb, Path::new(out)).and_then(|()| r.chart.map_or(Ok(()), |c| c.save())).map(|()| r.expect)) {
-                Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} Soll {s:?} erwartet {l:.1?}")),
+                Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} target {s:?} expected {l:.1?}")),
                 Err(e) => println!("{e}"),
             }
             return Ok(());
@@ -81,7 +81,7 @@ fn main() -> eframe::Result {
     eframe::run_native("Farbtreu", opt, Box::new(move |cc| Ok(Box::new(App::new(cc, args.first().map(PathBuf::from))))))
 }
 
-/// Auswertung ohne Oberfläche: farbtreu --check DATEI.NEF ...
+/// Evaluation without a window: farbtreu --check FILE.NEF ...
 fn check(files: &[String]) {
     let charts = chart::load_all().unwrap_or_default();
     for f in files {
@@ -90,7 +90,7 @@ fn check(files: &[String]) {
         let t1 = t.elapsed();
         match scene::solve_chart(Path::new(f), &charts, None) {
             Ok(c) => println!(
-                "{f}\n  Weissabgleich {:?} Pipette {:?}\n  {} {} Vorschau-Chart {:?} | dE {:.2} max {:.2} LOO {:.2} Licht {:.0} % Graustreuung {:?}\n  neutral {:.4?}\n  Matrix {:.4?}\n  Profilname {} / {}\n  Scan {t1:.0?}, gesamt {:.0?}",
+                "{f}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
                 c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
             ),
             Err(e) => println!("{f}: {e}"),
@@ -102,7 +102,7 @@ fn check(files: &[String]) {
 #[serde(default)]
 struct Settings {
     source: Option<PathBuf>,
-    /// Eingelegte Speicherkarte von selbst öffnen
+    /// Open an inserted memory card automatically
     auto_card: bool,
     target: Option<PathBuf>,
     mode: Mode,
@@ -111,9 +111,9 @@ struct Settings {
     gap: i64,
     icc: Option<PathBuf>,
     printer: String,
-    /// Breite der Bilder in der Zeitleiste
+    /// Width of the images in the timeline
     thumb: f32,
-    /// Letztes Foto je Chart, damit „Prüfen“ die Auswertung wieder zeigt
+    /// Last photo per chart, so that "Check" shows the evaluation again
     shots: std::collections::BTreeMap<u32, PathBuf>,
 }
 impl Default for Settings {
@@ -122,9 +122,9 @@ impl Default for Settings {
     }
 }
 fn log_path() -> PathBuf {
-    chart::home().join("protokoll.txt")
+    chart::home().join("log.txt")
 }
-/// Hängt an, überschreibt nie.
+/// Appends, never overwrites.
 fn write_log(lines: &[String]) -> std::io::Result<()> {
     use std::io::Write;
     std::fs::create_dir_all(chart::home())?;
@@ -133,7 +133,7 @@ fn write_log(lines: &[String]) -> std::io::Result<()> {
     writeln!(f, "{} {:02}:{:02} UTC  {}\n", chart::date(t.div_euclid(86400)), t / 3600 % 24, t / 60 % 60, lines.join("\n"))
 }
 fn settings_path() -> PathBuf {
-    chart::home().join("einstellungen.json")
+    chart::home().join("settings.json")
 }
 
 enum Msg {
@@ -147,9 +147,9 @@ enum Msg {
     Printed(Result<String, String>),
     Calibrated(Result<Box<Chart>, String>),
     Synced(Result<(usize, usize), String>),
-    /// Speicherkarte eingelegt (Laufwerk und seine RAW-Dateien) oder entfernt
+    /// Memory card inserted (drive and its RAW files) or removed
     Card(Option<(PathBuf, Vec<PathBuf>)>),
-    /// Foto in der Chart-Werkstatt: Bild und Auswertung
+    /// Photo in the chart workshop: image and evaluation
     Stored(Result<(), String>),
     Found(Option<PathBuf>),
     Shop(PathBuf, Option<Img>, Box<Result<Correction, String>>),
@@ -160,7 +160,7 @@ enum Tab {
     Charts,
     Help,
 }
-/// Schritte der Chart-Werkstatt
+/// Steps of the chart workshop
 #[derive(PartialEq, Clone, Copy)]
 enum Step {
     Print,
@@ -170,9 +170,9 @@ enum Step {
 }
 #[derive(PartialEq, Clone, Copy)]
 enum View {
-    /// Auswertung des zugehörigen Chartfotos
+    /// Evaluation of the chart photo that belongs to it
     Fit,
-    /// Vorher und nachher in einem Bild mit Schieber
+    /// Before and after in one image with a slider
     Split,
     Both,
     Before,
@@ -181,7 +181,7 @@ enum View {
 struct Hist {
     bins: [[f32; 64]; 3],
     mean: [f64; 3],
-    /// Anteil reines Schwarz und reines Weiß in Prozent
+    /// Share of pure black and pure white in percent
     ends: [f64; 2],
 }
 fn histogram(im: &Img) -> Hist {
@@ -208,14 +208,14 @@ struct Job {
     running: bool,
 }
 
-/// Von Hand geänderte Zuordnungen: Foto → Chartfoto oder keines, je als Kennung aus Name und Aufnahmezeit
+/// Assignments changed by hand: photo -> chart photo or none, identified by name and capture time
 type Manual = HashMap<String, Option<String>>;
 fn manual_path() -> PathBuf {
-    chart::home().join("zuordnung.json")
+    chart::home().join("scenes.json")
 }
-/// Markierte Fotos werden gezogen
+/// Selected photos are being dragged
 struct Dragged;
-/// Kennfarbe einer Szene. Die Nummer steht immer dabei.
+/// Color of a scene. The number is always shown with it.
 fn scene_color(n: usize) -> Color32 {
     const C: [(u8, u8, u8); 8] = [(92, 160, 255), (240, 160, 70), (90, 195, 130), (215, 120, 200), (225, 205, 85), (110, 205, 215), (235, 115, 105), (165, 140, 240)];
     let (r, g, b) = C[n % C.len()];
@@ -229,10 +229,10 @@ struct App {
     set: Settings,
     charts: Vec<Chart>,
     status: String,
-    // Fotos
-    /// Eingelegte Speicherkarte
+    // photos
+    /// Inserted memory card
     sd: Option<PathBuf>,
-    /// Ordner, aus dem die gezeigten Fotos stammen
+    /// Folder the shown photos come from
     folder: Option<PathBuf>,
     epoch: u64,
     paths: Vec<PathBuf>,
@@ -240,59 +240,59 @@ struct App {
     thumbs: HashMap<usize, egui::TextureHandle>,
     solved: HashMap<PathBuf, Option<Result<Correction, String>>>,
     manual: Manual,
-    /// Frühere Stände für „Rückgängig“
+    /// Earlier states for "Undo"
     undo: Vec<Manual>,
-    /// Chartfotos nach Aufnahmezeit: Szene 1, 2, 3 …
+    /// Chart photos by capture time: scene 1, 2, 3 ...
     scenes: Vec<PathBuf>,
-    /// je Foto: Verdacht auf anderes Licht als am zugeordneten Chart
+    /// per photo: suspected different light than at the assigned chart
     hints: Vec<Option<&'static str>>,
-    /// Foto, das in der Liste sichtbar werden soll
+    /// Photo that should become visible in the list
     reveal: Option<usize>,
-    /// Fotos mit erkanntem Chart
+    /// Photos with a detected chart
     charted: HashSet<PathBuf>,
-    /// Rückfrage, bevor alle Zuordnungen von Hand verfallen
+    /// Confirmation before all manual assignments are dropped
     ask_auto: bool,
-    /// Eine Szenengrenze wird gerade gezogen
+    /// A scene border is being dragged
     pulling: bool,
-    /// Zuletzt in die Leiste gerollte Szene
+    /// Scene last scrolled into the bar
     chip_at: Option<(usize, PathBuf)>,
-    /// Zweiter Schritt „Korrektur“ statt „Zuordnen“
+    /// Second step "Correction" instead of "Assign"
     correct: bool,
-    /// Lage des Schiebers zwischen vorher und nachher, 0 bis 1
+    /// Position of the slider between before and after, 0 to 1
     wipe: f32,
-    /// je Foto: Pfad des Chartfotos
+    /// per photo: path of the chart photo
     link: Vec<Option<PathBuf>>,
     sel: HashSet<usize>,
     cur: Option<usize>,
     only_sel: bool,
     preview_id: u64,
     preview_key: Option<(PathBuf, Option<PathBuf>, bool)>,
-    /// Histogramm R, G, B und Mittelwerte für vorher und nachher
+    /// R, G, B histogram and averages for before and after
     hist: [Option<Hist>; 2],
     xmp_view: Option<(String, String)>,
-    /// Vorschau in voller Größe, und was davon gerade in Anzeigegröße gezeigt wird
+    /// Full-size preview, and the part of it currently shown at display size
     source: [Option<Img>; 2],
-    /// Tonwerte des gezeigten Fotos
+    /// Tones of the shown photo
     tone: Option<scene::Tone>,
     unsaved: bool,
     shown: [Option<((u64, usize, usize, Option<(scene::Steps, Option<scene::Tone>)>), egui::TextureHandle)>; 2],
     preview_err: Option<String>,
     loading: bool,
-    // Chart-Werkstatt, unabhängig vom Foto-Bereich
+    // chart workshop, independent of the photo area
     step: Step,
     sync: Option<PathBuf>,
     sync_state: String,
-    /// Some: Ordner fehlt am gemerkten Ort, darin der Fund in der Nähe
+    /// Some: the folder is missing at the remembered place; contains the match found nearby
     sync_found: Option<Option<PathBuf>>,
     shop_chart: u32,
     shop_photo: Option<PathBuf>,
     shop_tex: Option<egui::TextureHandle>,
     shop_corr: Option<Result<Correction, String>>,
-    /// Foto unter „Prüfen“ groß statt der Auswertung
+    /// Large photo under "Check" instead of the evaluation
     shop_big: bool,
     shop_busy: bool,
     job: Job,
-    // Druck
+    // print
     printers: Vec<String>,
     serial: u32,
     name: String,
@@ -301,39 +301,55 @@ struct App {
     dev: Option<printing::Settings>,
     confirm: bool,
     confirm_move: bool,
-    /// Seriennummer des geeichten Drucks, dessen Fehler ausgeglichen werden
+    /// Serial number of the calibrated print whose errors are compensated
     base: Option<u32>,
     card: bool,
     render_id: u64,
-    /// Vorschau für die aktuellen Druckangaben ist angefordert oder fertig
+    /// The preview for the current print settings has been requested or is done
     render_asked: bool,
     view: View,
-    /// Foto, für das die Ansicht zuletzt gewählt wurde
+    /// Photo for which the view was last chosen
     viewed: Option<PathBuf>,
-    /// Kapitel der Hilfe, zu dem gesprungen wird
+    /// Help chapter to jump to
     jump: Option<usize>,
     sheets: HashMap<(PathBuf, u32), egui::TextureHandle>,
     shot: Option<(PathBuf, u32)>,
     shot_sent: bool,
-    /// Nur für Prüfläufe: Eingaben, je Bild ein Bündel
+    /// For test runs only: input events, one bundle per frame
     script: std::collections::VecDeque<Vec<egui::Event>>,
+    /// First start, or the library folder is gone: ask for its location before anything else
+    setup: Option<Setup>,
+}
+struct Setup {
+    library: PathBuf,
+    backup: Option<PathBuf>,
+    open: Option<PathBuf>,
+    error: String,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> App {
         style(&cc.egui_ctx);
+        App::start(cc.egui_ctx.clone(), open)
+    }
+    fn start(ctx: egui::Context, open: Option<PathBuf>) -> App {
+        chart::upgrade_library();
         let (tx, rx) = channel();
         let set: Settings = std::fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let (charts, status) = match chart::load_all() {
+        let setup = (!chart::home().exists()).then(|| Setup { library: chart::home(), backup: None, open: open.clone(), error: String::new() });
+        let (charts, status) = match if setup.is_some() { Ok(vec![]) } else { chart::load_all() } {
             Ok(c) => (c, String::new()),
             Err(e) => (vec![], e),
         };
         let mut a = App {
-            ctx: cc.egui_ctx.clone(), tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
+            ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
             manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
-            preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "Mein Testchart".into(), rendered: None, sheet: None,
-            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts,
+            preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
+            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
+        if a.setup.is_some() {
+            return a;
+        }
         a.serial = a.next_serial();
         a.shop_chart = a.charts.iter().rev().find(|c| c.serial > 0).map_or(1, |c| c.serial);
         a.set.icc = a.set.icc.take().filter(|p| p.exists());
@@ -344,14 +360,14 @@ impl App {
         a.spawn(|tx| {
             let _ = tx.send(Msg::Printers(printing::printers()));
         });
-        // früher wurde der Ordner darüber gemerkt
+        // earlier versions stored the parent folder
         if let Some(p) = a.sync.as_ref().map(|d| chart::shared_dir(d)).filter(|p| p.is_dir() && Some(p) != a.sync.as_ref()) {
             let _ = chart::set_sync_dir(Some(&p));
             a.sync = Some(p);
         }
         let n = scene::renew_profiles();
         if n > 0 {
-            a.status = "Kameraprofile auf neuen Aufbau umgestellt, Farbwerte unverändert. Raw-Programm neu starten, dann „Metadaten aus Dateien lesen“.".into();
+            a.status = "Camera profiles were converted to the new layout, color values are unchanged. Restart your raw editor, then choose “Read Metadata from Files”.".into();
         }
         a.start_sync();
         if let Some(p) = open {
@@ -371,12 +387,15 @@ impl App {
         });
     }
     fn save_settings(&self) {
+        if self.setup.is_some() {
+            return;
+        }
         if let Ok(s) = serde_json::to_string_pretty(&self.set) {
             let _ = std::fs::create_dir_all(chart::home()).and_then(|()| std::fs::write(settings_path(), s));
         }
     }
 
-    /// Meldet alle zwei Sekunden, ob eine Speicherkarte dazugekommen oder verschwunden ist.
+    /// Reports every two seconds whether a memory card has appeared or disappeared.
     fn watch_card(&self) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -413,11 +432,11 @@ impl App {
         self.sel.clear();
         (self.cur, self.preview_key, self.source) = (None, None, [None, None]);
         (self.hist, self.xmp_view) = ([None, None], None);
-        self.status = if paths.is_empty() { "Keine RAW-Dateien gefunden".into() } else { String::new() };
+        self.status = if paths.is_empty() { "No RAW files found".into() } else { String::new() };
         self.paths = paths.clone();
         let (tx, ctx, ep) = (self.tx.clone(), self.ctx.clone(), self.epoch);
         std::thread::spawn(move || {
-            // höchstens 8 Dateien gleichzeitig: Karte und Speicher schonen
+            // at most 8 files at a time: easy on card and memory
             let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads().min(8)).build() else { return };
             pool.install(|| {
                 paths.par_iter().enumerate().for_each(|(i, p)| {
@@ -442,7 +461,7 @@ impl App {
         let auto = scene::anchors(&ph, self.set.gap);
         self.charted = ph.iter().filter(|p| p.chart.is_some()).map(|p| p.path.clone()).collect();
         let by_key: HashMap<String, usize> = ph.iter().enumerate().map(|(j, p)| (scene::key(p), j)).collect();
-        // Chart erst nachträglich in einer Szene von Hand gefunden: Es gilt für die ganze Szene
+        // a chart found later by hand within a scene applies to the whole scene
         let mut found: HashMap<usize, usize> = HashMap::new();
         for (k, p) in ph.iter().enumerate().filter(|(_, p)| p.chart.is_some()) {
             if let Some(&j) = self.manual.get(&scene::key(p)).and_then(|m| by_key.get(m.as_ref()?)).filter(|&&j| ph[j].chart.is_none()) {
@@ -452,23 +471,23 @@ impl App {
                 }
             }
         }
-        // früheste Mitglieder je Szene
+        // earliest members of each scene
         let mut first: HashMap<usize, usize> = HashMap::new();
         for (k, &i) in known.iter().enumerate() {
             let hand = self.manual.get(&scene::key(&ph[k]));
             let mut j = match hand {
-                // Szene aus einem anderen Ordner oder gelöschtes Foto: wie ohne Eintrag
+                // scene from another folder or a deleted photo: as if there were no entry
                 Some(Some(m)) => Some(by_key.get(m).copied().unwrap_or(auto[k])),
                 Some(None) => None,
                 None => Some(auto[k]),
             };
             j = j.map(|j| found.get(&j).copied().unwrap_or(j));
-            // ein Chartfoto ist immer korrigiert, notfalls durch sich selbst
+            // a chart photo is always corrected, by itself if need be
             if ph[k].chart.is_some() && j.is_none_or(|j| ph[j].chart.is_none()) {
                 j = Some(k);
             }
             self.link[i] = j.map(|j| ph[j].path.clone());
-            // von Hand zugeordnet heißt geprüft
+            // assigned by hand means checked
             self.hints[i] = j.filter(|&j| hand.is_none() && ph[k].chart.is_none() && ph[j].chart.is_some()).and_then(|j| scene::other_light(&ph[k], &ph[j]));
             if let Some(j) = j {
                 let f = first.entry(j).or_insert(k);
@@ -477,7 +496,7 @@ impl App {
                 }
             }
         }
-        // Nummern nach Uhrzeit: Es zählt das namensgebende Foto, sonst das früheste der Szene
+        // numbers by time of day: the photo that names the scene counts, otherwise its earliest one
         let mut s: Vec<(usize, usize)> = first.into_iter().collect();
         s.sort_by(|a, b| (ph[a.1].time, &ph[a.1].path).cmp(&(ph[b.1].time, &ph[b.1].path)));
         self.scenes = s.iter().map(|&(j, _)| ph[j].path.clone()).collect();
@@ -485,7 +504,7 @@ impl App {
     fn has_chart(&self, link: Option<&PathBuf>) -> bool {
         link.is_some_and(|l| self.charted.contains(l))
     }
-    /// Fotos in der Reihenfolge der Liste, ungelesene am Ende
+    /// Photos in list order, unread ones at the end
     fn order(&self) -> Vec<usize> {
         let mut o: Vec<usize> = (0..self.paths.len()).collect();
         o.sort_by(|&a, &b| {
@@ -503,18 +522,18 @@ impl App {
     fn save_manual(&mut self) {
         let r = serde_json::to_string_pretty(&self.manual).map_err(std::io::Error::other).and_then(|s| std::fs::create_dir_all(chart::home()).and_then(|()| std::fs::write(manual_path(), s)));
         if let Err(e) = r {
-            self.status = format!("Zuordnung nicht gespeichert: {e}");
+            self.status = format!("Assignment not saved: {e}");
         }
     }
-    /// Markierte Fotos zuordnen. `None`: wieder automatisch, `Some(None)`: ohne Chart.
+    /// Assign the selected photos. `None`: automatic again, `Some(None)`: without a chart.
     fn put(&mut self, to: Option<Option<PathBuf>>) {
         let many = self.sel.len() > 1;
-        // in einer Mehrfachauswahl bleiben Chartfotos bei ihrer eigenen Szene
+        // in a multiple selection, chart photos stay in their own scene
         let who: Vec<usize> = self.sel.iter().copied().filter(|&i| self.photos[i].as_ref().is_some_and(|p| !many || p.chart.is_none())).collect();
         let target = to.as_ref().map(|t| t.as_ref().and_then(|t| self.photos.iter().flatten().find(|p| p.path == *t)).map(scene::key));
         if let (Some(t), [i]) = (&to, who.as_slice()) {
             if self.charted.contains(&self.paths[*i]) && !self.has_chart(t.as_ref()) {
-                self.status = "Ein Chartfoto wird immer korrigiert und behält deshalb seine Szene".into();
+                self.status = "A chart photo is always corrected and therefore keeps its scene".into();
                 return;
             }
         }
@@ -531,15 +550,15 @@ impl App {
         }
         self.undo.push(old);
         self.relink();
-        let n = if who.len() == 1 { "1 Foto".into() } else { format!("{} Fotos", who.len()) };
+        let n = if who.len() == 1 { "1 photo".into() } else { format!("{} photos", who.len()) };
         self.status = match &to {
-            None => format!("{n} wieder automatisch zugeordnet"),
-            Some(None) => format!("{n} ohne Korrektur"),
-            Some(Some(t)) => format!("{n} zu Szene {}", self.scene_no(t).map_or(0, |n| n + 1)),
+            None => format!("{n} assigned automatically again"),
+            Some(None) => format!("{n} without correction"),
+            Some(Some(t)) => format!("{n} moved to scene {}", self.scene_no(t).map_or(0, |n| n + 1)),
         };
         self.save_manual();
     }
-    /// Trenner vor diesem Foto: Der Abschnitt rechts davon wird eine eigene Szene.
+    /// Divider before this photo: the section to its right becomes a scene of its own.
     fn split(&mut self, i: usize) {
         let o = self.order();
         let at = o.iter().position(|&k| k == i).unwrap_or(0);
@@ -547,23 +566,23 @@ impl App {
         let left: Vec<usize> = o[..at].iter().rev().copied().take_while(same).collect();
         let right: Vec<usize> = o[at..].iter().copied().take_while(same).collect();
         if left.is_empty() || right.is_empty() {
-            self.status = "Hier beginnt schon eine Szene".into();
+            self.status = "A scene already starts here".into();
             return;
         }
         let chart = |v: &[usize]| v.iter().copied().find(|&k| self.charted.contains(&self.paths[k]));
-        // Name der neuen Szene: ein Foto daraus, das noch keiner anderen Szene den Namen gibt
+        // name of the new scene: one of its photos that does not name another scene yet
         let fresh = |v: &[usize]| v.iter().copied().find(|&k| !self.scenes.contains(&self.paths[k])).unwrap_or(v[0]);
         let own = right.iter().any(|&k| self.link[k].as_ref() == Some(&self.paths[k]) && self.charted.contains(&self.paths[k]));
-        // Liegt das Chart der Szene rechts, ist der linke Teil der neue
+        // if the chart of the scene is on the right, the left part is the new one
         let mut part = if own { left } else { right };
         part.sort_by_key(|k| o.iter().position(|x| x == k));
         let c = chart(&part);
         let name = self.paths[c.unwrap_or_else(|| fresh(&part))].clone();
         self.join(&part, Some(name.clone()));
         let n = self.scene_no(&name).map_or(0, |n| n + 1);
-        self.status = if c.is_some() { format!("Szene {n} mit eigenem Chart") } else { format!("Szene {n} ist neu und hat noch kein Chart. Rechts das Chart einer anderen Szene übernehmen oder deren Nummer drücken.") };
+        self.status = if c.is_some() { format!("Scene {n} with its own chart") } else { format!("Scene {n} is new and has no chart yet. On the right, take over the chart of another scene, or press its number.") };
     }
-    /// Alle Zuordnungen und Trenner von Hand in den geöffneten Fotos aufheben
+    /// Drop all manual assignments and dividers in the open photos
     fn hand_made(&self) -> Vec<String> {
         self.photos.iter().flatten().map(scene::key).filter(|k| self.manual.contains_key(k)).collect()
     }
@@ -577,16 +596,16 @@ impl App {
             self.undo.push(old);
             self.save_manual();
         }
-        self.status = "Alle Szenen wieder automatisch, Trenner von Hand sind aufgehoben. Strg+Z holt sie zurück.".into();
+        self.status = "All scenes are automatic again, manual dividers are gone. Ctrl+Z brings them back.".into();
     }
     fn want_auto(&mut self) {
         match self.hand_made().len() {
-            0 => self.status = "Alles ist schon automatisch zugeordnet".into(),
+            0 => self.status = "Everything is already assigned automatically".into(),
             1 => self.all_auto(),
             _ => self.ask_auto = true,
         }
     }
-    /// Ganzen Abschnitt samt Chartfotos einer Szene geben. Was dort auch automatisch läge, gilt wieder als automatisch.
+    /// Give a whole section including its chart photos to a scene. What would be there automatically counts as automatic again.
     fn join(&mut self, who: &[usize], to: Option<PathBuf>) {
         let keys: Vec<String> = who.iter().filter_map(|&i| self.photos[i].as_ref().map(scene::key)).collect();
         let target = to.as_ref().and_then(|t| self.photos.iter().flatten().find(|p| p.path == *t)).map(scene::key);
@@ -606,14 +625,14 @@ impl App {
             self.save_manual();
         }
         (self.sel, self.cur) = (who.iter().copied().collect(), who.first().copied());
-        let n = if who.len() == 1 { "1 Foto".into() } else { format!("{} Fotos", who.len()) };
-        self.status = format!("{n} jetzt in {}", self.scene_title(to.as_ref()).0);
+        let n = if who.len() == 1 { "1 photo".into() } else { format!("{} photos", who.len()) };
+        self.status = format!("{n} now in {}", self.scene_title(to.as_ref()).0);
     }
     fn take_back(&mut self) {
         if let Some(m) = self.undo.pop() {
             self.manual = m;
             self.relink();
-            self.status = "Letzte Zuordnung rückgängig gemacht".into();
+            self.status = "Last assignment undone".into();
             self.save_manual();
         }
     }
@@ -633,13 +652,13 @@ impl App {
             match m {
                 Msg::Card(None) => {
                     if self.folder.is_some() && self.folder == self.sd {
-                        self.status = "Speicherkarte entfernt".into();
+                        self.status = "Memory card removed".into();
                     }
                     self.sd = None;
                 }
                 Msg::Card(Some((dir, paths))) => {
                     self.sd = Some(dir.clone());
-                    // nie etwas ersetzen, das gerade aus einem anderen Ordner offen ist
+                    // never replace anything that is currently open from another folder
                     if self.set.auto_card && !self.job.running && !paths.is_empty() && (self.paths.is_empty() || self.folder.as_ref() == Some(&dir)) {
                         self.open(paths);
                         self.folder = Some(dir);
@@ -657,7 +676,7 @@ impl App {
                     relink = true;
                 }
                 Msg::Solved(ep, p, r) if ep == self.epoch => {
-                    // von Hand ausgelöste Suche: Foto gilt ab jetzt als Chartfoto
+                    // search started by hand: from now on the photo counts as a chart photo
                     if let Ok(c) = &r {
                         if let Some(f) = self.photos.iter_mut().flatten().find(|f| f.path == p && f.chart != Some(c.serial)) {
                             f.chart = Some(c.serial);
@@ -692,9 +711,9 @@ impl App {
                     self.job.running = false;
                     self.start_sync();
                     let j = &self.job;
-                    self.status = format!("{} von {} Fotos übertragen, {} mit Korrektur, {} Fehler. Raw-Programm vor dem Import neu starten.", j.done - j.errors.len(), j.total, j.corrected, j.errors.len());
+                    self.status = format!("{} of {} photos transferred, {} with correction, {} errors. Restart your raw editor before importing.", j.done - j.errors.len(), j.total, j.corrected, j.errors.len());
                     if self.set.mode == Mode::Move {
-                        // verschobene Dateien liegen nicht mehr in der Quelle
+                        // moved files are no longer at the source
                         let left: Vec<PathBuf> = self.paths.iter().filter(|p| p.exists()).cloned().collect();
                         let s = std::mem::take(&mut self.status);
                         self.open(left);
@@ -719,7 +738,7 @@ impl App {
                             Some(c) => self.printed_chart(c, &format!("{s}. ")),
                             None => s,
                         },
-                        Err(e) => format!("Druck fehlgeschlagen: {e}"),
+                        Err(e) => format!("Printing failed: {e}"),
                     }
                 }
                 Msg::Calibrated(r) => {
@@ -727,7 +746,7 @@ impl App {
                     self.status = match r {
                         Ok(c) => {
                             let n = c.serial;
-                            let s = self.keep_chart(*c, "Eichung übernommen. ");
+                            let s = self.keep_chart(*c, "Calibration saved. ");
                             self.step = Step::Check;
                             if let Some(p) = self.shop_photo.clone() {
                                 let from = p.clone();
@@ -743,14 +762,14 @@ impl App {
                         Err(e) => e,
                     }
                 }
-                Msg::Stored(Err(e)) => self.status = format!("Eichung übernommen, aber das Eichfoto ließ sich nicht ablegen: {e}"),
+                Msg::Stored(Err(e)) => self.status = format!("Calibration saved, but the calibration photo could not be stored: {e}"),
                 Msg::Found(p) => self.sync_found = Some(p),
                 Msg::Synced(Err(e)) => {
-                    self.sync_state = "Fehler bei der Sicherung".into();
+                    self.sync_state = "Backup error".into();
                     self.status = e;
                 }
                 Msg::Synced(Ok((got, put))) => {
-                    self.sync_state = if got + put == 0 { "Alles gesichert".into() } else { format!("{put} gesichert, {got} geholt") };
+                    self.sync_state = if got + put == 0 { "Everything is backed up".into() } else { format!("{put} backed up, {got} fetched") };
                     if got > 0 {
                         match chart::load_all() {
                             Ok(c) => {
@@ -766,7 +785,7 @@ impl App {
                 }
                 Msg::Shop(p, im, r) if self.shop_photo.as_ref() == Some(&p) => {
                     self.shop_busy = false;
-                    self.shop_tex = im.map(|i| self.tex("werkstatt", &i));
+                    self.shop_tex = im.map(|i| self.tex("workshop", &i));
                     self.sheets.retain(|k, _| k.0 != p);
                     if let Ok(c) = &*r {
                         self.shop_chart = c.serial;
@@ -781,7 +800,7 @@ impl App {
             self.relink();
         }
     }
-    /// Frisch gedrucktes Chart anlegen und zum nächsten Schritt gehen.
+    /// Create a freshly printed chart and go to the next step.
     fn printed_chart(&mut self, c: Chart, pre: &str) -> String {
         (self.shop_chart, self.step) = (c.serial, Step::Shoot);
         let s = self.keep_chart(c, pre);
@@ -796,7 +815,7 @@ impl App {
         let (charts, want) = (self.charts.clone(), Some(self.shop_chart));
         self.spawn(move |tx| {
             let im = scene::preview(&p, None, true).ok().and_then(|v| v.0);
-            let r = if p.exists() { scene::solve_chart(&p, &charts, want) } else { Err("Foto nicht erreichbar. Speicherkarte einstecken oder ein anderes Foto öffnen.".into()) };
+            let r = if p.exists() { scene::solve_chart(&p, &charts, want) } else { Err("Photo not available. Insert the memory card or open another photo.".into()) };
             let _ = tx.send(Msg::Shop(p, im, Box::new(r)));
         });
     }
@@ -812,7 +831,7 @@ impl App {
     }
     fn start_sync(&mut self) {
         let Some(d) = self.sync.clone() else { return };
-        self.sync_state = "Sicherung läuft …".into();
+        self.sync_state = "Backing up …".into();
         self.sync_found = None;
         self.spawn(move |tx| {
             let lost = !d.is_dir();
@@ -822,7 +841,7 @@ impl App {
             }
         });
     }
-    /// Merkt sich den Ordner mit den Chart-Dateien selbst, nicht den darüber.
+    /// Remembers the folder with the chart files itself, not its parent.
     fn use_sync(&mut self, p: &Path) {
         let p = chart::shared_dir(p);
         match std::fs::create_dir_all(&p).and_then(|()| chart::set_sync_dir(Some(&p))) {
@@ -834,7 +853,7 @@ impl App {
         }
     }
     fn sync_card(&mut self, ui: &mut Ui) {
-        head(ui, "Sicherung", HELP_SYNC);
+        head(ui, "Backup", HELP_SYNC);
         let pick = |d: Option<&Path>| {
             let mut f = rfd::FileDialog::new();
             if let Some(d) = d.and_then(|d| d.ancestors().skip(1).find(|p| p.is_dir())) {
@@ -847,58 +866,58 @@ impl App {
             ui.add(egui::Label::new(RichText::new(format!("{} / {}", name(d.parent()), name(Some(&d)))).size(13.0)).truncate()).on_hover_text(d.display().to_string());
             let lost = self.sync_found.is_some();
             if lost {
-                ui.colored_label(WARN, "Ordner nicht mehr dort");
+                ui.colored_label(WARN, "The folder is no longer there");
             } else {
                 note(ui, &self.sync_state);
             }
             if let Some(Some(p)) = self.sync_found.clone() {
-                note(ui, format!("Gefunden in „{}“", name(p.parent())));
-                if ui.button("Diesen verwenden").on_hover_text(p.display().to_string()).clicked() {
+                note(ui, format!("Found in “{}”", name(p.parent())));
+                if ui.button("Use this one").on_hover_text(p.display().to_string()).clicked() {
                     self.use_sync(&p);
                 }
             }
             ui.horizontal(|ui| {
-                if !lost && ui.button("Verschieben …").on_hover_text("Zielordner wählen. Farbtreu zieht den Ordner samt Charts um.").clicked() {
+                if !lost && ui.button("Move …").on_hover_text("Choose a destination. Farbtreu moves the folder with everything in it.").clicked() {
                     if let Some(p) = pick(Some(&d)) {
                         match chart::move_shared(&d, &p) {
                             Ok(to) => {
                                 self.use_sync(&to);
-                                self.status = format!("Sicherung verschoben nach {}", to.display());
+                                self.status = format!("Backup moved to {}", to.display());
                             }
                             Err(e) => self.status = e,
                         }
                     }
                 }
-                if ui.button(if lost { "Erneut prüfen" } else { "Sichern" }).clicked() {
+                if ui.button(if lost { "Check again" } else { "Back up" }).clicked() {
                     self.start_sync();
                 }
             });
-            if ui.link("Anderen Ordner verwenden …").on_hover_text("Wechselt den Ordner, der bisherige bleibt unverändert liegen").clicked() {
+            if ui.link("Use another folder …").on_hover_text("Switches the folder, the current one stays as it is").clicked() {
                 if let Some(p) = pick(Some(&d)) {
                     self.use_sync(&p);
                 }
             }
         } else {
-            note(ui, "Kein Ordner gewählt");
-            if ui.button("Ordner wählen …").clicked() {
+            note(ui, "No folder selected");
+            if ui.button("Choose folder …").clicked() {
                 if let Some(p) = pick(None) {
                     self.use_sync(&p);
                 }
             }
         }
         ui.horizontal(|ui| {
-            if self.shop_chart != chart::PASSPORT && ui.link("Exportieren …").on_hover_text("Ausgewähltes Chart als einzelne Datei speichern").clicked() {
+            if self.shop_chart != chart::PASSPORT && ui.link("Export …").on_hover_text("Save the selected chart as a single file").clicked() {
                 let p = Chart::path(self.shop_chart);
                 if let Some(to) = rfd::FileDialog::new().set_file_name(format!("{}.json", label(self.shop_chart))).save_file() {
-                    self.status = std::fs::copy(&p, &to).map_or_else(|e| e.to_string(), |_| format!("{} exportiert", label(self.shop_chart)));
+                    self.status = std::fs::copy(&p, &to).map_or_else(|e| e.to_string(), |_| format!("{} exported", label(self.shop_chart)));
                 }
             }
-            if ui.link("Importieren …").clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Chart-Datei", &["json"]).pick_file() {
+            if ui.link("Import …").clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("Chart file", &["json"]).pick_file() {
                     self.status = match chart::import(&p) {
                         Ok(c) => {
                             self.shop_chart = c.serial;
-                            self.keep_chart(c, "Importiert. ")
+                            self.keep_chart(c, "Imported. ")
                         }
                         Err(e) => e,
                     };
@@ -908,8 +927,8 @@ impl App {
     }
     fn keep_chart(&mut self, c: Chart, pre: &str) -> String {
         let s = match c.save() {
-            Ok(()) => format!("{pre}{} gespeichert", label(c.serial)),
-            Err(e) => return format!("{pre}Speichern fehlgeschlagen: {e}"),
+            Ok(()) => format!("{pre}{} saved", label(c.serial)),
+            Err(e) => return format!("{pre}Saving failed: {e}"),
         };
         self.charts.retain(|x| x.serial != c.serial);
         self.charts.push(c);
@@ -921,13 +940,13 @@ impl App {
 
     fn start_transfer(&mut self) {
         let idx: Vec<usize> = (0..self.paths.len()).filter(|i| !self.only_sel || self.sel.contains(i)).collect();
-        // je benutztem Chartfoto ein Kameraprofil
+        // one camera profile per chart photo in use
         let mut names: HashMap<PathBuf, (String, (u32, i32), core::V3)> = HashMap::new();
         let s = self.set.steps;
-        let on = |b: bool| if b { "ein" } else { "aus" };
+        let on = |b: bool| if b { "on" } else { "off" };
         let mut log = vec![
-            format!("{} Fotos, {}", idx.len(), match self.set.mode { Mode::Copy => "kopieren", Mode::Move => "verschieben", Mode::InPlace => "am Ort lassen" }),
-            format!("  Schritte: Weißabgleich ein, Farbmatrix {}, lineare Tonkurve {}, Objektivkorrektur {}, Farbsäume {}, Feinschliff {}", on(s.matrix), on(s.linear), on(s.lens), on(s.ca), if s.finish { format!("Weiß- und Schwarzpunkt {}, Kontrast {}, Schärfe {}", on(s.auto), s.contrast, s.sharp) } else { "aus".into() }),
+            format!("{} photos, {}", idx.len(), match self.set.mode { Mode::Copy => "copy", Mode::Move => "move", Mode::InPlace => "leave in place" }),
+            format!("  Steps: white balance on, color matrix {}, linear tone curve {}, lens correction {}, color fringes {}, finishing {}", on(s.matrix), on(s.linear), on(s.lens), on(s.ca), if s.finish { format!("white and black point {}, contrast {}, sharpness {}", on(s.auto), s.contrast, s.sharp) } else { "off".into() }),
         ];
         for &i in &idx {
             let (Some(shot), Some(c)) = (self.link[i].clone(), self.corr(i)) else { continue };
@@ -937,9 +956,9 @@ impl App {
             let Some(p) = self.photos.iter().flatten().find(|p| p.path == shot) else { continue };
             let n = scene::profile_name(p, c.serial, self.set.steps);
             match scene::install_profile(c, &n, self.set.steps) {
-                Ok(p) => log.push(format!("  {}: {} K / {:+}, {}", label(c.serial), wb(c).0, wb(c).1, p.map_or("Standardprofil der Kamera".into(), |p| format!("Kameraprofil geschrieben: {}", p.display())))),
+                Ok(p) => log.push(format!("  {}: {} K / {:+}, {}", label(c.serial), wb(c).0, wb(c).1, p.map_or("Standard profile of the camera".into(), |p| format!("Camera profile written: {}", p.display())))),
                 Err(e) => {
-                    self.status = format!("Kameraprofil nicht gespeichert: {e}");
+                    self.status = format!("Camera profile not saved: {e}");
                     return;
                 }
             }
@@ -958,8 +977,8 @@ impl App {
                     let lines: Vec<String> = items.par_iter().map(|it| {
                         let r = scene::transfer(it, mode, &target, by_day);
                         let line = match &r {
-                            Ok(p) => format!("  {} -> {}{}", it.path.display(), if *p == it.path { "RAW nicht angefasst".into() } else { p.display().to_string() }, if it.profile.is_some() { format!(" | XMP geschrieben: {}", p.with_extension("xmp").display()) } else { " | keine Korrektur".into() }),
-                            Err(e) => format!("  FEHLER {e}"),
+                            Ok(p) => format!("  {} -> {}{}", it.path.display(), if *p == it.path { "RAW not touched".into() } else { p.display().to_string() }, if it.profile.is_some() { format!(" | XMP written: {}", p.with_extension("xmp").display()) } else { " | no correction".into() }),
+                            Err(e) => format!("  ERROR {e}"),
                         };
                         let _ = tx.send(Msg::Moved(r.map(|p| (p, it.profile.is_some()))));
                         ctx.request_repaint();
@@ -969,24 +988,24 @@ impl App {
                 });
             }
             if let Err(e) = write_log(&log) {
-                let _ = tx.send(Msg::Moved(Err(format!("Protokoll nicht geschrieben: {e}"))));
+                let _ = tx.send(Msg::Moved(Err(format!("Log not written: {e}"))));
             }
             let _ = tx.send(Msg::MoveEnd);
         });
     }
 
-    // ---------- Oberfläche ----------
-    /// Zeile unter der Kopfleiste: die zwei Schritte und die Quelle der Fotos
+    // ---------- user interface ----------
+    /// Row below the header: the two steps and the source of the photos
     fn flow_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            for (v, n, t) in [(false, "1  Zuordnen", "Welches Foto gehört zu welchem Chart?"), (true, "2  Korrektur", "Ergebnis prüfen, Schritte einstellen, übertragen")] {
+            for (v, n, t) in [(false, "1  Assign", "Which photo belongs to which chart?"), (true, "2  Correction", "Check the result, set the steps, transfer")] {
                 if ui.selectable_label(self.correct == v, RichText::new(n).size(15.0).strong()).on_hover_text(t).clicked() {
                     self.correct = v;
                     self.reveal = self.cur;
                 }
             }
             ui.separator();
-            if ui.button("Ordner öffnen …").clicked() {
+            if ui.button("Open folder …").clicked() {
                 let mut d = rfd::FileDialog::new();
                 if let Some(s) = self.sd.as_ref().or(self.set.source.as_ref()) {
                     d = d.set_directory(s);
@@ -997,38 +1016,38 @@ impl App {
                     self.open_folder(p);
                 }
             }
-            if ui.button("Fotos wählen …").clicked() {
+            if ui.button("Choose photos …").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("RAW", &scene::RAW_EXT).pick_files() {
                     self.open(p);
                 }
             }
-            if ui.add_enabled(self.sd.is_some(), egui::Button::new("Speicherkarte")).on_hover_text("Alle RAW-Fotos der eingelegten Karte neu einlesen, samt Unterordnern").on_disabled_hover_text("Keine Speicherkarte eingelegt").clicked() {
+            if ui.add_enabled(self.sd.is_some(), egui::Button::new("Memory card")).on_hover_text("Read all RAW photos on the inserted card again, including subfolders").on_disabled_hover_text("No memory card inserted").clicked() {
                 if let Some(p) = self.sd.clone() {
                     self.open_folder(p);
                 }
             }
-            if ui.checkbox(&mut self.set.auto_card, "automatisch öffnen").on_hover_text("Speicherkarte beim Start und beim Einlegen öffnen, solange kein anderer Ordner offen ist").changed() {
+            if ui.checkbox(&mut self.set.auto_card, "open automatically").on_hover_text("Open the memory card at start-up and when it is inserted, as long as no other folder is open").changed() {
                 self.save_settings();
             }
             if let Some(d) = &self.folder {
-                let t = format!("{}  ·  {} Fotos samt Unterordnern", d.display(), self.paths.len());
+                let t = format!("{}  ·  {} photos including subfolders", d.display(), self.paths.len());
                 ui.add(egui::Label::new(RichText::new(&t).size(12.0).color(DIM)).truncate()).on_hover_text(&t);
             }
         });
     }
-    /// Überschrift einer Szene
+    /// Heading of a scene
     fn scene_title(&self, link: Option<&PathBuf>) -> (String, Color32) {
         match link.and_then(|s| Some((s, self.scene_no(s)?))) {
-            Some((s, n)) => (format!("Szene {}  ·  {}", n + 1, if self.has_chart(Some(s)) { Self::stem(s) } else { "ohne Chart".into() }), scene_color(n)),
-            None => ("Ohne Korrektur".into(), Color32::from_gray(150)),
+            Some((s, n)) => (format!("Scene {}  ·  {}", n + 1, if self.has_chart(Some(s)) { Self::stem(s) } else { "no chart".into() }), scene_color(n)),
+            None => ("Without correction".into(), Color32::from_gray(150)),
         }
     }
     fn scene_state(&self, link: Option<&PathBuf>) -> String {
         match link.filter(|l| self.has_chart(Some(*l))).map(|s| self.solved.get(s)) {
-            None => "bleibt unkorrigiert".into(),
-            Some(Some(Some(Ok(c)))) => format!("{}  ·  ΔE {}", label(c.serial), de(c.mean(), 1)),
+            None => "stays uncorrected".into(),
+            Some(Some(Some(Ok(c)))) => format!("{}  ·  ΔE {}", label(c.serial), num(c.mean(), 1)),
             Some(Some(Some(Err(e)))) => e.clone(),
-            _ => "Chart wird ausgewertet …".into(),
+            _ => "Evaluating chart …".into(),
         }
     }
     fn mark_block(&mut self, order: &[usize], i: usize, more: bool) {
@@ -1052,11 +1071,11 @@ impl App {
         self.cur = Some(i);
     }
 
-    /// Liste im Schritt „Korrektur“: nur auswählen
+    /// List in the "Correction" step: selection only
     fn photo_list(&mut self, ui: &mut Ui) {
         let order = self.order();
         self.list_keys(ui, &order, false);
-        // Überschrift bei jedem Wechsel des Charts: (Foto oder keins, erstes Foto des Blocks, Anzahl im Block)
+        // heading at every change of chart: (photo or none, first photo of the block, number in the block)
         let mut rows: Vec<(Option<usize>, usize, usize)> = vec![];
         let mut head = None;
         for &i in &order {
@@ -1086,8 +1105,8 @@ impl App {
                 if ph.is_none() {
                     p.rect_filled(egui::Rect::from_min_max(at(0.0, 16.0), at(5.0, 58.0)), 2.0, col);
                     p.text(at(12.0, 18.0), egui::Align2::LEFT_TOP, title, font(15.0), if resp.hovered() { ACCENT } else { Color32::WHITE });
-                    p.text(at(12.0, 38.0), egui::Align2::LEFT_TOP, format!("{count} {}  ·  {}", if count == 1 { "Foto" } else { "Fotos" }, self.scene_state(self.link[i].as_ref())), font(12.0), Color32::GRAY);
-                    if resp.on_hover_text("Klick markiert alle Fotos dieses Abschnitts").clicked() {
+                    p.text(at(12.0, 38.0), egui::Align2::LEFT_TOP, format!("{count} {}  ·  {}", if count == 1 { "photo" } else { "photos" }, self.scene_state(self.link[i].as_ref())), font(12.0), Color32::GRAY);
+                    if resp.on_hover_text("Click selects all photos of this section").clicked() {
                         block = Some(i);
                     }
                     continue;
@@ -1103,7 +1122,7 @@ impl App {
                 }
                 p.text(at(94.0, 10.0), egui::Align2::LEFT_TOP, self.paths[i].file_name().unwrap_or_default().to_string_lossy(), font(14.0), Color32::from_gray(230));
                 let (s, c) = match &self.photos[i] {
-                    None => ("wird gelesen …".into(), Color32::GRAY),
+                    None => ("reading …".into(), Color32::GRAY),
                     Some(Photo { error: Some(e), .. }) => (e.clone(), WARN),
                     Some(Photo { chart: Some(n), .. }) => (format!("Chart {}", label(*n)), ACCENT),
                     Some(q) => (format!("{}  ·  {}", clock(q.time), q.info), Color32::GRAY),
@@ -1122,15 +1141,15 @@ impl App {
         }
     }
 
-    // ---------- Schritt 1: Zuordnen ----------
+    // ---------- step 1: assign ----------
     fn assign_view(&mut self, ctx: &egui::Context) {
         let ih = (self.set.thumb * 2.0 / 3.0).round();
-        egui::TopBottomPanel::bottom("zeitleiste").exact_height(ih + 160.0).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("timeline").exact_height(ih + 160.0).show(ctx, |ui| {
             ui.add_space(6.0);
             self.scene_bar(ui);
             self.timeline(ui, ih);
         });
-        egui::SidePanel::right("licht").exact_width(300.0).show(ctx, |ui| self.light_card(ui));
+        egui::SidePanel::right("light").exact_width(300.0).show(ctx, |ui| self.light_card(ui));
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.cur.is_none() && self.busy() == 0 {
                 if let Some(&i) = self.order().first() {
@@ -1138,7 +1157,7 @@ impl App {
                 }
             }
             let Some(i) = self.cur.filter(|&i| i < self.paths.len()) else {
-                ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "RAW-Fotos oder Ordner hierher ziehen\n\nZuerst das Chart fotografieren, danach die Motive.\nFarbtreu ordnet die Korrektur automatisch zu." } else { "Fotos werden gelesen …" }).size(16.0).color(DIM)));
+                ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nPhotograph the chart first, then your subjects.\nFarbtreu assigns the correction automatically." } else { "Reading photos …" }).size(16.0).color(DIM)));
                 return;
             };
             self.load_preview(i, false);
@@ -1151,7 +1170,7 @@ impl App {
                     ui.spinner();
                 }
             });
-            // bis die große Vorschau da ist, das kleine Bild zeigen
+            // show the small image until the large preview is ready
             let area = ui.available_rect_before_wrap();
             let size = self.source[0].as_ref().filter(|_| !self.loading).map(|m| egui::vec2(m.w as f32, m.h as f32)).or(self.thumbs.get(&i).map(|t| t.size_vec2()));
             let Some(size) = size else { return };
@@ -1169,13 +1188,13 @@ impl App {
             return;
         }
         let n = self.hand_made().len();
-        let r = egui::Modal::new(egui::Id::new("automatik")).show(ctx, |ui| {
+        let r = egui::Modal::new(egui::Id::new("auto")).show(ctx, |ui| {
             ui.set_width(360.0);
-            ui.heading("Alles wieder automatisch?");
+            ui.heading("Make everything automatic again?");
             ui.add_space(4.0);
-            ui.label(format!("{n} Fotos sind von Hand zugeordnet. Deine Trenner und Zuordnungen in diesen Fotos werden aufgehoben. Strg+Z holt sie zurück."));
+            ui.label(format!("{n} photos were assigned by hand. Your dividers and assignments in these photos will be dropped. Ctrl+Z brings them back."));
             ui.add_space(8.0);
-            ui.horizontal(|ui| (ui.button("Aufheben").clicked(), ui.button("Abbrechen").clicked())).inner
+            ui.horizontal(|ui| (ui.button("Drop them").clicked(), ui.button("Cancel").clicked())).inner
         });
         if r.inner.0 || ctx.input(|k| k.key_pressed(egui::Key::Enter)) {
             self.all_auto();
@@ -1184,15 +1203,15 @@ impl App {
             self.ask_auto = false;
         }
     }
-    /// Markiertes Foto und sein Chartfoto im Vergleich: Ist es dasselbe Licht?
+    /// Selected photo next to its chart photo: is it the same light?
     fn light_card(&mut self, ui: &mut Ui) {
         ui.add_space(8.0);
-        egui::TopBottomPanel::bottom("weiter").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("next").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
             let without = (0..self.paths.len()).filter(|&i| self.photos[i].is_some() && !self.has_chart(self.link[i].as_ref())).count();
             if without > 0 {
-                note(ui, format!("{without} Fotos ohne Chart, sie bleiben unkorrigiert"));
+                note(ui, format!("{without} photos have no chart and stay uncorrected"));
             }
-            if primary(ui, !self.paths.is_empty() && self.busy() == 0, "Weiter zur Korrektur") {
+            if primary(ui, !self.paths.is_empty() && self.busy() == 0, "Continue to correction") {
                 (self.correct, self.reveal) = (true, self.cur);
             }
             ui.add_space(8.0);
@@ -1203,38 +1222,38 @@ impl App {
         let mut take: Option<PathBuf> = None;
         card(ui, |ui| {
             let (t, col) = self.scene_title(link.as_ref());
-            head(ui, "Dasselbe Licht?", HELP_LIGHT);
+            head(ui, "Same light?", HELP_LIGHT);
             ui.label(RichText::new(t).strong().color(col));
             let j = link.as_ref().and_then(|l| self.paths.iter().position(|x| x == l));
             if j.is_some() && !self.has_chart(link.as_ref()) {
-                note(ui, "Diese Szene hat kein Chart und bleibt unkorrigiert.");
-                // Chart davor oder erst danach fotografiert: mit einem Klick übernehmen
+                note(ui, "This scene has no chart and stays uncorrected.");
+                // chart taken before or only afterwards: take it over with one click
                 let at = link.as_ref().and_then(|l| self.scene_no(l)).unwrap_or(0);
                 let near = [self.scenes[..at].iter().rposition(|s| self.charted.contains(s)), self.scenes[at..].iter().position(|s| self.charted.contains(s)).map(|k| k + at)];
                 if near.iter().any(Option::is_some) {
                     ui.add_space(4.0);
-                    ui.label("Chart für die ganze Szene übernehmen:");
+                    ui.label("Use a chart for the whole scene:");
                 }
-                for (k, t) in near.into_iter().zip(["davor", "danach"]) {
+                for (k, t) in near.into_iter().zip(["before", "after"]) {
                     let Some(k) = k else { continue };
                     let s = self.scenes[k].clone();
                     let t0 = self.photos.iter().flatten().find(|p| p.path == s).and_then(|p| p.time);
-                    // von einem anderen Tag: Datum dazu, das ist selten dasselbe Licht
+                    // from another day: add the date, it is rarely the same light
                     let day = |t: Option<i64>| t.map(|t| t.div_euclid(86400));
                     let time = match day(t0).filter(|d| Some(*d) != day(p.time)) {
-                        Some(d) => format!("{} {}", &chart::date_de(&chart::date(d))[..6], &clock(t0)[..5]),
+                        Some(d) => format!("{} {}", chart::day(d), &clock(t0)[..5]),
                         None => clock(t0),
                     };
-                    let b = egui::Button::new(RichText::new(format!("Szene {}, Chart {t} ({time})", k + 1)).color(scene_color(k))).min_size(egui::vec2(ui.available_width(), 0.0));
-                    if ui.add(b).on_hover_text("Nur sinnvoll, wenn es dasselbe Licht war").clicked() {
+                    let b = egui::Button::new(RichText::new(format!("Scene {}, chart {t} ({time})", k + 1)).color(scene_color(k))).min_size(egui::vec2(ui.available_width(), 0.0));
+                    if ui.add(b).on_hover_text("Only makes sense if the light was the same").clicked() {
                         take = Some(s);
                     }
                 }
                 ui.add_space(4.0);
             } else if j == Some(i) {
-                note(ui, "Das ist das Chartfoto dieser Szene");
+                note(ui, "This is the chart photo of this scene");
             } else if j.is_none() {
-                note(ui, "Dieses Foto bekommt keine Korrektur");
+                note(ui, "This photo gets no correction");
             } else if let Some(j) = j {
                 if let Some(t) = self.thumbs.get(&j) {
                     let w = ui.available_width();
@@ -1243,10 +1262,10 @@ impl App {
                 }
             }
             let c = j.filter(|&j| j != i && self.photos[j].as_ref().is_some_and(|p| p.chart.is_some())).and_then(|j| self.photos[j].clone());
-            egui::Grid::new("licht").num_columns(3).spacing([14.0, 5.0]).show(ui, |ui| {
+            egui::Grid::new("light").num_columns(3).spacing([14.0, 5.0]).show(ui, |ui| {
                 ui.weak("");
-                ui.weak("Foto");
-                ui.weak(if c.is_some() { "Chartfoto" } else { "" });
+                ui.weak("photo");
+                ui.weak(if c.is_some() { "Chart photo" } else { "" });
                 ui.end_row();
                 let mut row = |n: &str, f: &dyn Fn(&Photo) -> String| {
                     ui.weak(n);
@@ -1254,23 +1273,23 @@ impl App {
                     ui.label(c.as_ref().map(f).unwrap_or_default());
                     ui.end_row();
                 };
-                row("Uhrzeit", &|p| clock(p.time));
-                row("Kamera-WB", &|p| p.kelvin.map_or("–".into(), |k| format!("{} K", k.0)));
-                row("Tönung", &|p| p.kelvin.map_or("–".into(), |k| format!("{:+}", k.1)));
-                row("Lichtwert", &|p| p.ev.map_or("–".into(), |e| de(e, 1)));
+                row("Time", &|p| clock(p.time));
+                row("Camera WB", &|p| p.kelvin.map_or("–".into(), |k| format!("{} K", k.0)));
+                row("Tint", &|p| p.kelvin.map_or("–".into(), |k| format!("{:+}", k.1)));
+                row("Light value", &|p| p.ev.map_or("–".into(), |e| num(e, 1)));
             });
             if let Some(h) = self.hints[i] {
-                ui.colored_label(WARN, format!("Anderes Licht? {h}"));
+                ui.colored_label(WARN, format!("Different light? {h}"));
             }
             if p.chart.is_none() {
                 match self.solved.get(&self.paths[i]) {
                     None => {
-                        if ui.link("Auf diesem Foto nach einem Chart suchen").on_hover_text("Falls ein kleines oder dunkles Chart übersehen wurde").clicked() {
+                        if ui.link("Look for a chart in this photo").on_hover_text("In case a small or dark chart was missed").clicked() {
                             self.solve(self.paths[i].clone());
                         }
                     }
                     Some(Some(Err(e))) => { ui.colored_label(WARN, e); }
-                    Some(_) => { note(ui, "Suche läuft …"); }
+                    Some(_) => { note(ui, "Searching …"); }
                 }
             }
         });
@@ -1280,13 +1299,13 @@ impl App {
             self.cur = Some(i);
         }
     }
-    /// Fotos nach Uhrzeit nebeneinander. Farbige Bänder sind die Szenen, ihre Grenzen lassen sich ziehen.
+    /// Photos side by side by time of day. Colored bands are the scenes, their borders can be dragged.
     fn timeline(&mut self, ui: &mut Ui, ih: f32) {
         const BAND: f32 = 24.0;
         let w = self.set.thumb;
         let order = self.order();
         self.list_keys(ui, &order, true);
-        // Lage jedes Fotos, Abschnitte (von, bis) und Pausen
+        // position of every photo, sections (from, to) and pauses
         let (mut xs, mut segs, mut gaps, mut x) = (vec![], Vec::<(usize, usize)>::new(), vec![], 4.0f32);
         for (n, &i) in order.iter().enumerate() {
             let t = |i: usize| self.photos[i].as_ref().and_then(|p| p.time);
@@ -1295,7 +1314,7 @@ impl App {
             if let (Some(a), Some(b)) = (before.and_then(t), t(i)) {
                 if b - a > 300 {
                     let day = a.div_euclid(86400) != b.div_euclid(86400);
-                    gaps.push((n, new, x + 32.0, pause(b - a), day.then(|| chart::date_de(&chart::date(b.div_euclid(86400)))[..6].to_string())));
+                    gaps.push((n, new, x + 32.0, pause(b - a), day.then(|| chart::day(b.div_euclid(86400)))));
                     x += 64.0;
                 } else if new {
                     x += 12.0;
@@ -1309,7 +1328,7 @@ impl App {
         let mods = ui.input(|k| k.modifiers);
         let dragging = egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx());
         let area = ui.available_rect_before_wrap();
-        // Mausrad blättert waagrecht
+        // the mouse wheel scrolls horizontally
         if ui.rect_contains_pointer(area) {
             ui.input_mut(|k| {
                 k.smooth_scroll_delta.x += k.smooth_scroll_delta.y;
@@ -1322,7 +1341,7 @@ impl App {
         let (mut stop, mut pull) = (false, false);
         let mut goal: Option<String> = None;
         let pulling = std::mem::take(&mut self.pulling);
-        egui::ScrollArea::horizontal().id_salt("zeit").auto_shrink(false).scroll_source(egui::scroll_area::ScrollSource { drag: false, ..Default::default() }).show_viewport(ui, |ui, vp| {
+        egui::ScrollArea::horizontal().id_salt("time").auto_shrink(false).scroll_source(egui::scroll_area::ScrollSource { drag: false, ..Default::default() }).show_viewport(ui, |ui, vp| {
             let o = ui.max_rect().min;
             ui.set_width(total.max(vp.width()));
             ui.set_height(BAND + ih + 58.0);
@@ -1331,19 +1350,19 @@ impl App {
                 ui.scroll_to_rect_animation(cell(n).expand2(egui::vec2(w * 0.6, 0.0)), None, egui::style::ScrollAnimation::none());
             }
             let mouse = ui.input(|k| k.pointer.hover_pos());
-            // beim Ziehen am Rand weiterblättern
+            // keep scrolling when dragging at the edge
             let mut busy_edge = false;
             let seen = |a: f32, b: f32| b >= vp.left() - w && a <= vp.right() + w;
             let p = ui.painter().clone();
             for (n, new, x, t, day) in gaps.iter().filter(|g| seen(g.2, g.2)) {
                 let c = o + egui::vec2(*x, BAND + 4.0 + ih / 2.0);
-                // auch die Pause selbst ist eine Stelle für einen Trenner
+                // the pause itself is also a place for a divider
                 if !new && !dragging && self.photos[order[*n]].is_some() {
                     let r = ui.interact(egui::Rect::from_center_size(c, egui::vec2(60.0, ih)), ui.id().with(("pause", order[*n])), egui::Sense::click());
                     if r.hovered() {
                         hint_at = Some(*n);
                     }
-                    if r.on_hover_text("Klick setzt hier einen Trenner").clicked() {
+                    if r.on_hover_text("Click to place a divider here").clicked() {
                         insert = Some(*n);
                     }
                 }
@@ -1363,17 +1382,17 @@ impl App {
                 let resp = ui.interact(r, ui.id().with(("band", i)), egui::Sense::click());
                 let over = resp.dnd_hover_payload::<Dragged>().is_some();
                 p.rect_filled(r, 5.0, if over || resp.hovered() { col } else { col.gamma_multiply(0.75) });
-                // Text bleibt sichtbar, auch wenn der Anfang des Bandes herausgeblättert ist
+                // the text stays visible even when the start of the band is scrolled out
                 let left = r.left().max(ui.clip_rect().left()) + 8.0;
                 let n = b - a;
-                p.with_clip_rect(r.intersect(ui.clip_rect())).text(egui::pos2(left, r.center().y), egui::Align2::LEFT_CENTER, format!("{title}   {n} {}   {}", if n == 1 { "Foto" } else { "Fotos" }, self.scene_state(self.link[i].as_ref())), font(13.0), Color32::from_gray(16));
+                p.with_clip_rect(r.intersect(ui.clip_rect())).text(egui::pos2(left, r.center().y), egui::Align2::LEFT_CENTER, format!("{title}   {n} {}   {}", if n == 1 { "photo" } else { "photos" }, self.scene_state(self.link[i].as_ref())), font(13.0), Color32::from_gray(16));
                 if over {
                     goal = Some(title.clone());
                 }
                 if resp.dnd_release_payload::<Dragged>().is_some() {
                     drop = Some(self.link[i].clone());
                 }
-                // Lücke, die der Maus am nächsten liegt
+                // gap closest to the mouse
                 let all = mods.shift || mods.command;
                 let gap = mouse.filter(|_| resp.hovered() && !all && !dragging).and_then(|m| {
                     let d = |n: usize| (o.x + f32::midpoint(xs[n - 1] + w, xs[n]) - m.x).abs();
@@ -1381,7 +1400,7 @@ impl App {
                 });
                 hint_at = hint_at.or(gap);
                 let click = resp.clicked();
-                resp.on_hover_text("Klick fügt an der weißen Linie einen Trenner ein. Umschalt+Klick markiert den ganzen Abschnitt.");
+                resp.on_hover_text("Click inserts a divider at the white line. Shift+click selects the whole section.");
                 if click && (all || b - a == 1) {
                     block = Some((a, b));
                 } else if let Some(n) = gap.filter(|_| click) {
@@ -1391,7 +1410,7 @@ impl App {
             for (n, &i) in order.iter().enumerate().filter(|(n, _)| seen(xs[*n], xs[*n] + w)) {
                 let r = cell(n);
                 let full = egui::Rect::from_min_max(r.min, r.max + egui::vec2(0.0, 52.0));
-                let resp = ui.interact(full, ui.id().with(("bild", i)), if self.photos[i].is_some() { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+                let resp = ui.interact(full, ui.id().with(("image", i)), if self.photos[i].is_some() { egui::Sense::click_and_drag() } else { egui::Sense::click() });
                 let sel = self.sel.contains(&i);
                 p.rect_filled(full.expand(2.0), 5.0, if sel && !pulling { Color32::from_rgb(52, 76, 112) } else if resp.hovered() { Color32::from_gray(52) } else { Color32::from_gray(24) });
                 if let Some(t) = self.thumbs.get(&i) {
@@ -1405,7 +1424,7 @@ impl App {
                 }
                 let line = |k: f32| egui::pos2(r.left() + 6.0, r.bottom() + 3.0 + 16.0 * k);
                 let Some(q) = &self.photos[i] else {
-                    p.text(line(0.0), egui::Align2::LEFT_TOP, "wird gelesen …", font(12.0), DIM);
+                    p.text(line(0.0), egui::Align2::LEFT_TOP, "reading …", font(12.0), DIM);
                     continue;
                 };
                 p.text(line(0.0), egui::Align2::LEFT_TOP, clock(q.time), font(13.0), Color32::from_gray(230));
@@ -1419,9 +1438,9 @@ impl App {
                     p.text(b.center(), egui::Align2::CENTER_CENTER, "Chart", font(12.0), Color32::from_gray(16));
                 }
                 let (t, c) = match (&q.error, self.hints[i]) {
-                    (Some(_), _) => ("Fehler", WARN),
-                    (_, Some(_)) => ("Anderes Licht?", WARN),
-                    _ if self.manual.contains_key(&scene::key(q)) => ("von Hand", DIM),
+                    (Some(_), _) => ("Error", WARN),
+                    (_, Some(_)) => ("Different light?", WARN),
+                    _ if self.manual.contains_key(&scene::key(q)) => ("by hand", DIM),
                     _ => ("", DIM),
                 };
                 p.text(line(2.0), egui::Align2::LEFT_TOP, t, font(12.0), c);
@@ -1431,10 +1450,10 @@ impl App {
                 let can = !pulling && !segs.iter().any(|s| s.0 == n);
                 if can && resp.contains_pointer() && !dragging {
                     let b = egui::Rect::from_min_size(egui::pos2(r.right() - 62.0, r.top() + 4.0), egui::vec2(58.0, 22.0));
-                    let k = ui.interact(b, ui.id().with(("ab hier", i)), egui::Sense::click());
+                    let k = ui.interact(b, ui.id().with(("from here", i)), egui::Sense::click());
                     p.rect_filled(b, 6.0, if k.hovered() { ACCENT } else { Color32::from_gray(74) });
-                    p.text(b.center(), egui::Align2::CENTER_CENTER, "ab hier", font(12.0), if k.hovered() { Color32::from_gray(16) } else { Color32::from_gray(230) });
-                    if k.on_hover_text("Ab hier anderes Licht: nimmt dieses und die folgenden Fotos aus der Szene (Taste X)").clicked() {
+                    p.text(b.center(), egui::Align2::CENTER_CENTER, "from here", font(12.0), if k.hovered() { Color32::from_gray(16) } else { Color32::from_gray(230) });
+                    if k.on_hover_text("Different light from here on: takes this and the following photos out of the scene (key X)").clicked() {
                         cut = Some(i);
                     }
                 }
@@ -1447,14 +1466,14 @@ impl App {
                     click = Some(i);
                 }
             }
-            // hier käme der neue Trenner hin
+            // the new divider would go here
             if let Some(n) = hint_at {
                 let c = o + egui::vec2(f32::midpoint(xs[n - 1] + w, xs[n]), BAND / 2.0);
                 p.vline(c.x, o.y..=(o.y + BAND + ih + 8.0), egui::Stroke::new(2.0_f32, Color32::WHITE));
                 p.circle_filled(c, 9.0, Color32::WHITE);
                 p.text(c, egui::Align2::CENTER_CENTER, "+", font(17.0), Color32::from_gray(16));
             }
-            // Griffe an den Szenengrenzen
+            // handles at the scene borders
             for k in 1..segs.len() {
                 let (l, s) = (segs[k - 1], segs[k]);
                 let (li, ri) = (order[l.0], order[s.0]);
@@ -1463,36 +1482,36 @@ impl App {
                     continue;
                 }
                 let g = egui::Rect::from_center_size(o + egui::vec2(mid, BAND / 2.0), egui::vec2(16.0, BAND));
-                let resp = ui.interact(g, ui.id().with(("grenze", ri)), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                let resp = ui.interact(g, ui.id().with(("border", ri)), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                 let hot = resp.hovered() || resp.dragged();
                 let knob = |x: f32, c: Color32| { p.rect_filled(egui::Rect::from_center_size(egui::pos2(x, g.center().y), egui::vec2(8.0, BAND + 2.0)), 4.0, c); };
                 if !resp.dragged() {
                     knob(g.center().x, if hot { Color32::WHITE } else { Color32::from_gray(150) });
                 }
-                // nur der Balken zeigt, was die Szene wechselt
+                // only the bar shows what changes scene
                 let strip = |a: usize, b: usize, link: Option<&PathBuf>| {
                     if a < b {
                         p.rect_filled(egui::Rect::from_min_max(o + egui::vec2(xs[a], 0.0), o + egui::vec2(xs[b - 1] + w, BAND)), 5.0, self.scene_title(link).1);
                     }
                 };
                 let Some(m) = mouse.filter(|_| resp.dragged() || resp.drag_stopped()) else {
-                    resp.on_hover_text("Seitlich ziehen verschiebt die Grenze, nach oben ziehen entfernt sie");
+                    resp.on_hover_text("Drag sideways to move the border, drag up to remove it");
                     continue;
                 };
                 pull = resp.dragged();
-                // Hochziehen löst den Trenner. Er folgt der Maus, ab der Schwelle verschwindet er beim Loslassen.
+                // Pulling up releases the divider. It follows the mouse and disappears on release once past the threshold.
                 const PULL: f32 = 45.0;
                 let up = o.y - m.y;
                 if up > 8.0 {
                     let off = up > PULL;
-                    let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("trenner")));
+                    let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("divider")));
                     let c = if off { WARN } else { Color32::WHITE };
                     top.rect_filled(egui::Rect::from_center_size(egui::pos2(g.center().x, m.y), egui::vec2(8.0, BAND + 2.0)), 4.0, c);
                     if off {
                         let b = egui::Rect::from_min_size(egui::pos2(g.center().x + 14.0, m.y - 12.0), egui::vec2(134.0, 24.0));
                         top.rect_filled(b, 6.0, WARN);
-                        top.text(b.center(), egui::Align2::CENTER_CENTER, "Trenner entfernen", font(13.0), Color32::from_gray(16));
-                        // die linke Szene gewinnt, außer sie hat kein Chart
+                        top.text(b.center(), egui::Align2::CENTER_CENTER, "Remove divider", font(13.0), Color32::from_gray(16));
+                        // the left scene wins unless it has no chart
                         let (part, link) = if self.has_chart(self.link[li].as_ref()) || !self.has_chart(self.link[ri].as_ref()) { (s, &self.link[li]) } else { (l, &self.link[ri]) };
                         strip(part.0, part.1, link.as_ref());
                         if resp.drag_stopped() {
@@ -1502,9 +1521,9 @@ impl App {
                     continue;
                 }
                 busy_edge = resp.dragged();
-                // neue Grenze: vor dem ersten Foto, dessen Mitte rechts der Maus liegt
+                // new border: before the first photo whose center is to the right of the mouse
                 let n = (0..xs.len()).find(|&n| o.x + xs[n] + w / 2.0 > m.x).unwrap_or(xs.len());
-                // ein Chartfoto behält seine Szene, der Trenner hält davor an
+                // a chart photo keeps its scene, the divider stops before it
                 let own = |k: usize| self.link[order[k]].as_ref() == Some(&self.paths[order[k]]) && self.charted.contains(&self.paths[order[k]]);
                 let lo = (l.0..s.0).rev().find(|&k| own(k)).map_or(l.0, |k| k + 1);
                 let hi = (s.0..s.1).find(|&k| own(k)).unwrap_or(s.1);
@@ -1512,7 +1531,7 @@ impl App {
                     stop = true;
                 }
                 let n = n.clamp(lo, hi);
-                // nach dem Loslassen steht das erste Foto rechts vom Trenner groß im Bild
+                // after releasing, the first photo to the right of the divider is shown large
                 if resp.drag_stopped() {
                     look = order.get(n).copied();
                 }
@@ -1535,11 +1554,11 @@ impl App {
             }
         });
         self.pulling = pull;
-        // Anzahl und Ziel am Mauszeiger, solange gezogen wird
+        // number and target at the mouse pointer while dragging
         if let (true, Some(q)) = (dragging, ui.input(|x| x.pointer.hover_pos())) {
             let n = self.sel.len();
-            let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("ziehen")));
-            let t = format!("{n} {}{}", if n == 1 { "Foto" } else { "Fotos" }, goal.map_or(String::new(), |g| format!("  ›  {g}")));
+            let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drag")));
+            let t = format!("{n} {}{}", if n == 1 { "photo" } else { "photos" }, goal.map_or(String::new(), |g| format!("  ›  {g}")));
             let g = p.layout_no_wrap(t, font(13.0), Color32::from_gray(16));
             let r = egui::Rect::from_min_size(q + egui::vec2(14.0, 6.0), g.size() + egui::vec2(16.0, 8.0));
             p.rect_filled(r, 6.0, ACCENT);
@@ -1552,12 +1571,12 @@ impl App {
             self.join(&order[a..b], t);
         }
         if stop {
-            self.status = "Ein Chartfoto behält seine Szene. Trenner nach oben ziehen verbindet beide Szenen.".into();
+            self.status = "A chart photo keeps its scene. Drag the divider up to merge both scenes.".into();
         }
         if let Some(i) = look.filter(|&i| self.photos[i].is_some()) {
             self.cur = Some(i);
             if !self.has_chart(self.link[i].as_ref()) {
-                // rechts noch ohne Chart: ganzen Abschnitt markieren, damit eine Zahl genügt
+                // no chart on the right yet: select the whole section so that one digit is enough
                 self.mark_block(&order, i, false);
             } else if !self.sel.contains(&i) {
                 self.sel = HashSet::from([i]);
@@ -1583,7 +1602,7 @@ impl App {
             self.mark(&order, i, mods);
         }
     }
-    /// Leiste über der Zeitleiste: markierte Fotos einer Szene zuordnen.
+    /// Bar above the timeline: assign selected photos to a scene.
     fn scene_bar(&mut self, ui: &mut Ui) {
         let mut to: Option<Option<Option<PathBuf>>> = None;
         let n = self.sel.len();
@@ -1593,14 +1612,14 @@ impl App {
         let (mut back, mut cut, mut show_odd, mut auto) = (false, false, false, false);
         let mut at = None;
         ui.horizontal(|ui| {
-            note(ui, match n { 0 => "Fotos markieren, dann zuordnen:".into(), 1 => "1 Foto zuordnen:".into(), _ => format!("{n} Fotos zuordnen:") });
-            info(ui, "Szenen zuordnen", HELP_SCENES);
-            egui::ScrollArea::horizontal().id_salt("szenen").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_width(ui.available_width() * 0.35).show(ui, |ui| {
+            note(ui, match n { 0 => "Select photos, then assign:".into(), 1 => "Assign 1 photo:".into(), _ => format!("Assign {n} photos:") });
+            info(ui, "Assign scenes", HELP_SCENES);
+            egui::ScrollArea::horizontal().id_salt("scenes").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_width(ui.available_width() * 0.35).show(ui, |ui| {
                 for (k, s) in self.scenes.iter().enumerate() {
                     let on = on(Some(s));
                     let full = self.has_chart(Some(s));
                     let b = egui::Button::new(RichText::new(if full { format!("{}", k + 1) } else { format!("({})", k + 1) }).strong().color(if on { Color32::from_gray(16) } else { scene_color(k) })).fill(if on { scene_color(k) } else { Color32::from_gray(52) }).min_size(egui::vec2(32.0, 0.0));
-                    let r = ui.add(b).on_hover_text(format!("Szene {}, {}{}", k + 1, if full { format!("Chartfoto {}", Self::stem(s)) } else { "noch ohne Chart".into() }, if k < 9 { format!(" (Taste {})", k + 1) } else { String::new() }));
+                    let r = ui.add(b).on_hover_text(format!("Scene {}, {}{}", k + 1, if full { format!("chart photo {}", Self::stem(s)) } else { "no chart yet".into() }, if k < 9 { format!(" (key {})", k + 1) } else { String::new() }));
                     if on && self.chip_at.as_ref().is_none_or(|c| c.0 != k || c.1 != *s) {
                         r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
                         at = Some((k, s.clone()));
@@ -1610,24 +1629,24 @@ impl App {
                     }
                 }
             });
-            let r = ui.add(egui::Button::new("Ohne").selected(n > 0 && on(None))).on_hover_text("Keine Korrektur (Taste 0)");
+            let r = ui.add(egui::Button::new("None").selected(n > 0 && on(None))).on_hover_text("No correction (key 0)");
             if r.clicked() || r.dnd_release_payload::<Dragged>().is_some() {
                 to = Some(Some(None));
             }
-            auto = ui.button("Automatisch").on_hover_text("Alle Trenner und Zuordnungen von Hand aufheben (Taste A)").clicked();
-            cut = ui.add_enabled(n > 0, egui::Button::new("Ab hier trennen")).on_hover_text("Ab dem ersten markierten Foto anderes Licht (Taste X)").clicked();
-            back = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Rückgängig")).on_hover_text("Letzte Zuordnung zurücknehmen (Strg+Z)").clicked();
+            auto = ui.button("Automatic").on_hover_text("Drop all manual dividers and assignments (key A)").clicked();
+            cut = ui.add_enabled(n > 0, egui::Button::new("Split here")).on_hover_text("Different light from the first selected photo on (key X)").clicked();
+            back = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).on_hover_text("Undo the last assignment (Ctrl+Z)").clicked();
             if !odd.is_empty() {
-                show_odd = ui.link(RichText::new(format!("{}× anderes Licht?", odd.len())).color(WARN)).on_hover_text("Markiert die Fotos, bei denen die Kamera deutlich anderes Licht gemessen hat als am Chart. Nur ein Verdacht, zugeordnet wird nichts von selbst.").clicked();
+                show_odd = ui.link(RichText::new(format!("{}× different light?", odd.len())).color(WARN)).on_hover_text("Selects the photos for which the camera measured clearly different light than at the chart. Only a suspicion, nothing is assigned by itself.").clicked();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().slider_width = 90.0;
-                ui.add(egui::Slider::new(&mut self.set.thumb, 100.0..=260.0).show_value(false)).on_hover_text("Bildgröße in der Zeitleiste");
-                note(ui, "Größe");
-                if ui.add(egui::DragValue::new(&mut self.set.gap).range(1..=1440).suffix(" min")).on_hover_text("Nach einer Pause dieser Länge gilt das letzte Chart nicht mehr").changed() {
+                ui.add(egui::Slider::new(&mut self.set.thumb, 100.0..=260.0).show_value(false)).on_hover_text("Image size in the timeline");
+                note(ui, "Size");
+                if ui.add(egui::DragValue::new(&mut self.set.gap).range(1..=1440).suffix(" min")).on_hover_text("After a pause of this length the last chart no longer applies").changed() {
                     self.relink();
                 }
-                note(ui, "Neue Szene nach");
+                note(ui, "New scene after");
             });
         });
         ui.add_space(2.0);
@@ -1638,7 +1657,7 @@ impl App {
             self.want_auto();
         }
         if let Some(t) = to {
-            if n == 0 { self.status = "Zuerst Fotos markieren".into() } else { self.put(t) }
+            if n == 0 { self.status = "Select photos first".into() } else { self.put(t) }
         }
         if back {
             self.take_back();
@@ -1652,7 +1671,7 @@ impl App {
             (self.sel, self.cur, self.reveal) = (odd.iter().copied().collect(), odd.first().copied(), odd.first().copied());
         }
     }
-    /// Tasten der Fotoliste, solange kein Eingabefeld aktiv ist
+    /// Keys of the photo list while no input field is active
     fn list_keys(&mut self, ui: &mut Ui, order: &[usize], assign: bool) {
         if self.ask_auto {
             return;
@@ -1695,14 +1714,14 @@ impl App {
             self.want_auto();
         }
         if hit(Modifiers::NONE, Key::X) {
-            // bei mehreren markierten Fotos ab dem frühesten
+            // from the earliest one if several photos are selected
             if let Some(i) = order.iter().copied().find(|i| self.sel.contains(i)) {
                 self.split(i);
             }
         }
     }
 
-    /// Große Vorschau anfordern, nie zwei zugleich. Ohne Korrektur geht es schneller.
+    /// Request a large preview, never two at once. It is faster without correction.
     fn load_preview(&mut self, i: usize, corrected: bool) {
         let key = (self.paths[i].clone(), self.link[i].clone().filter(|_| corrected), self.set.steps.matrix);
         if self.preview_key.as_ref() != Some(&key) && !self.loading {
@@ -1716,7 +1735,7 @@ impl App {
             });
         }
     }
-    /// Bild `j` (0 vorher, 1 nachher) in genau dieser Größe in Bildschirmpunkten bereitstellen.
+    /// Provide image `j` (0 before, 1 after) at exactly this size in screen pixels.
     fn refresh(&mut self, j: usize, px: egui::Vec2) {
         let key = (self.preview_id, px.x as usize, px.y as usize, (j == 1).then_some((self.set.steps, self.tone)));
         if self.shown[j].as_ref().is_none_or(|x| x.0 != key) {
@@ -1725,17 +1744,17 @@ impl App {
                 if j == 1 {
                     self.hist[1] = Some(histogram(&out));
                 }
-                self.shown[j] = Some((key, self.tex(["vorher", "nachher"][j], &out)));
+                self.shown[j] = Some((key, self.tex(["before", "after"][j], &out)));
             }
         }
     }
 
     fn preview(&mut self, ui: &mut Ui) {
         let Some(i) = self.cur.filter(|&i| i < self.paths.len()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "RAW-Fotos oder Ordner hierher ziehen\n\nZuerst das Chart fotografieren, danach die Motive.\nFarbtreu ordnet die Korrektur automatisch zu." } else { "Foto aus der Liste wählen" }).size(16.0).color(DIM)));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nPhotograph the chart first, then your subjects.\nFarbtreu assigns the correction automatically." } else { "Choose a photo from the list" }).size(16.0).color(DIM)));
             return;
         };
-        // Chartfotos zeigen gleich ihre Auswertung, andere Fotos den Vergleich
+        // chart photos show their evaluation right away, other photos the comparison
         if self.photos[i].is_some() && self.viewed.as_ref() != Some(&self.paths[i]) {
             let chart = self.link[i].as_ref() == Some(&self.paths[i]) && self.has_chart(self.link[i].as_ref());
             if chart { self.view = View::Fit; } else if self.view == View::Fit { self.view = View::Split; }
@@ -1749,19 +1768,19 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.view, View::Fit, "Farbfit");
-            ui.selectable_value(&mut self.view, View::Split, "Geteilt").on_hover_text("Vorher und nachher in einem Bild, Schieber mit der Maus ziehen");
-            ui.selectable_value(&mut self.view, View::Both, "Beide");
-            ui.selectable_value(&mut self.view, View::Before, "Vorher");
-            ui.selectable_value(&mut self.view, View::After, "Nachher");
+            ui.selectable_value(&mut self.view, View::Fit, "Color fit");
+            ui.selectable_value(&mut self.view, View::Split, "Split").on_hover_text("Before and after in one image, drag the slider with the mouse");
+            ui.selectable_value(&mut self.view, View::Both, "Both");
+            ui.selectable_value(&mut self.view, View::Before, "Before");
+            ui.selectable_value(&mut self.view, View::After, "After");
         });
         if self.view == View::Fit {
             match self.link[i].clone().filter(|l| self.has_chart(Some(l))) {
-                None => { note(ui, "Kein Chart zugeordnet, daher keine Auswertung"); }
+                None => { note(ui, "No chart assigned, so there is no evaluation"); }
                 Some(shot) => match self.solved.get(&shot).cloned() {
                     Some(Some(Ok(c))) => self.fit_view(ui, shot, &c),
                     Some(Some(Err(e))) => { ui.colored_label(WARN, e); }
-                    _ => { note(ui, "Auswertung läuft …"); }
+                    _ => { note(ui, "Evaluating …"); }
                 },
             }
             return;
@@ -1771,17 +1790,17 @@ impl App {
         }
         let imgs: Vec<usize> = (0..2).filter(|&k| self.source[k].is_some() && match self.view { View::Both | View::Split | View::Fit => true, View::Before => k == 0, View::After => k == 1 }).collect();
         if imgs.is_empty() && !self.loading {
-            ui.weak(if self.view == View::After { "Kein Chart zugeordnet, daher keine korrigierte Vorschau" } else { "Keine Vorschau vorhanden" });
+            ui.weak(if self.view == View::After { "No chart assigned, so there is no corrected preview" } else { "No preview available" });
         }
         let full = ui.available_size();
         let wipe = self.view == View::Split && imgs.len() == 2;
         let n = if wipe { 1.0 } else { imgs.len().max(1) as f32 };
-        // Hochformat und schmale Fenster: nebeneinander, sonst untereinander, je nachdem was größer wird
+        // portrait format and narrow windows: side by side, otherwise stacked, whichever is larger
         let fit = |s: egui::Vec2, w: f32, h: f32| (w / s.x).min(h / s.y);
         let s = imgs.first().and_then(|&k| self.source[k].as_ref()).map_or(egui::vec2(1.5, 1.0), |i| egui::vec2(i.w as f32, i.h as f32));
         let side = fit(s, full.x / n - 8.0, full.y - 24.0) >= fit(s, full.x, full.y / n - 26.0);
         let k = if side { fit(s, full.x / n - 8.0, full.y - 24.0) } else { fit(s, full.x, full.y / n - 26.0) };
-        // auf die echten Bildschirmpunkte rechnen, sonst verschwimmt die Schärfe beim Verkleinern
+        // compute at the real screen pixels, otherwise sharpness blurs when scaling down
         let px = (s * k * ui.ctx().pixels_per_point()).round();
         for &j in &imgs {
             self.refresh(j, px);
@@ -1802,7 +1821,7 @@ impl App {
             for d in [-1.0f32, 1.0] {
                 p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(11.0 * d, 0.0), c + egui::vec2(4.0 * d, -6.0), c + egui::vec2(4.0 * d, 6.0)], Color32::from_gray(30), egui::Stroke::NONE));
             }
-            for (t, right, on) in [("Vorher", false, self.wipe > 0.12), ("Nachher", true, self.wipe < 0.88)] {
+            for (t, right, on) in [("Before", false, self.wipe > 0.12), ("After", true, self.wipe < 0.88)] {
                 if on {
                     let b = egui::Rect::from_min_size(if right { r.right_top() + egui::vec2(-82.0, 10.0) } else { r.min + egui::vec2(10.0, 10.0) }, egui::vec2(72.0, 24.0));
                     p.rect_filled(b, 5.0, Color32::from_black_alpha(150));
@@ -1817,7 +1836,7 @@ impl App {
             for &j in &imgs {
                 let Some((_, t)) = &self.shown[j] else { continue };
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(match j { 0 => "Vorher: Kamerabild", _ if finish => "Nachher: Farbe und Feinschliff", _ => "Nachher: Farbe" }).size(12.0).color(DIM)).on_hover_text("Beide Bilder stammen aus der Kameravorschau. Geändert sind nur die Farbe und, wenn eingeschaltet, der Feinschliff. Das Ergebnis im Raw-Programm kann leicht abweichen.");
+                    ui.label(RichText::new(match j { 0 => "Before: camera image", _ if finish => "After: color and finishing", _ => "After: color" }).size(12.0).color(DIM)).on_hover_text("Both images come from the camera preview. Only the color and, if switched on, the finishing are changed. The result in your raw editor may differ slightly.");
                     ui.add(egui::Image::new((t.id(), s * k)));
                 });
             }
@@ -1825,7 +1844,7 @@ impl App {
         if side { ui.horizontal_top(|ui| body(ui)); } else { body(ui); }
     }
 
-    /// Alle Auswertungen eines Chartfotos: Chart, Farborte, Helligkeit, Abweichungen, Matrixfit, Licht und Belichtung.
+    /// All evaluations of a chart photo: chart, color positions, lightness, deviations, matrix fit, light and exposure.
     fn fit_view(&mut self, ui: &mut Ui, shot: PathBuf, c: &Correction) {
         let Some(im) = &c.sheet else { return };
         let key = (shot.clone(), c.serial);
@@ -1837,16 +1856,16 @@ impl App {
         let best = self.charts.iter().find(|x| x.serial == c.serial).and_then(Chart::neutral_field).map(|x| x.0);
         let visible = ui.available_height();
         let mut area = egui::ScrollArea::vertical().id_salt("fit").auto_shrink(false);
-        // nur für die Entwicklung: Bild weiter unten aufnehmen
+        // development only: capture the image further down
         if let Some(y) = std::env::var("FARBTREU_SCROLL").ok().and_then(|v| v.parse().ok()) {
             area = area.vertical_scroll_offset(y);
         }
         area.show(ui, |ui| plots(ui, &shot, c, &tex, best, visible));
     }
 
-    /// Rechte Leiste: oben Korrektur, Histogramm und Schritte, unten fest das Übertragen.
+    /// Right bar: correction, histogram and steps at the top, transfer fixed at the bottom.
     fn side(&mut self, ui: &mut Ui) {
-        egui::TopBottomPanel::bottom("uebertragen").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("transfer").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
             ui.add_space(8.0);
             card(ui, |ui| self.transfer_card(ui));
             ui.add_space(8.0);
@@ -1864,15 +1883,15 @@ impl App {
     }
 
     fn histogram_card(&self, ui: &mut Ui) {
-        ui.heading("Histogramm");
-        for (name, h) in [("Vorher", &self.hist[0]), ("Nachher", &self.hist[1])] {
+        ui.heading("Histogram");
+        for (name, h) in [("Before", &self.hist[0]), ("After", &self.hist[1])] {
             let Some(h) = h else { continue };
             note(ui, format!("{name}   R {:.0}   G {:.0}   B {:.0}", h.mean[0], h.mean[1], h.mean[2]));
-            note(ui, format!("Reines Schwarz {} %, reines Weiß {} %", de(h.ends[0], 1), de(h.ends[1], 1)));
+            note(ui, format!("Pure black {} %, pure white {} %", num(h.ends[0], 1), num(h.ends[1], 1)));
             let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), egui::Sense::hover());
             let p = ui.painter_at(r);
             p.rect_filled(r, 4.0, Color32::from_gray(20));
-            // höchste Säule ohne die Ränder: ausgefressenes Weiß soll den Rest nicht plattdrücken
+            // highest bar without the edges: clipped white should not flatten the rest
             let top = h.bins.iter().flat_map(|b| &b[1..63]).fold(1.0f32, |a, b| a.max(*b));
             for (k, col) in [Color32::from_rgb(240, 90, 80), Color32::from_rgb(90, 200, 100), Color32::from_rgb(100, 150, 255)].into_iter().enumerate() {
                 let pts = (0..64).map(|i| egui::pos2(r.left() + r.width() * i as f32 / 63.0, r.bottom() - 1.0 - (h.bins[k][i] / top).min(1.0) * (r.height() - 4.0))).collect();
@@ -1881,33 +1900,33 @@ impl App {
         }
     }
 
-    /// Alle Schritte mit ihren Werten und der genaue Dateiinhalt.
+    /// All steps with their values and the exact file contents.
     fn steps_card(&mut self, ui: &mut Ui) {
         let cur = self.cur.filter(|&i| i < self.paths.len());
         let c = cur.and_then(|i| self.corr(i)).cloned();
-        head(ui, "Bearbeitungsschritte", HELP_STEPS);
+        head(ui, "Processing steps", HELP_STEPS);
         let old = self.set.steps;
         let s = &mut self.set.steps;
         let standard = c.as_ref().is_none_or(|c| scene::adobe_profile(&c.camera).is_some());
         let mut yes = true;
-        ui.add_enabled(false, egui::Checkbox::new(&mut yes, "Weißabgleich"));
-        note(ui, c.as_ref().map_or("Kein Chart zugeordnet".into(), |c| format!("{} K, Tönung {:+}. Beim Entwickeln änderbar", wb(c).0, wb(c).1)));
-        ui.add_enabled(standard || !s.matrix, egui::Checkbox::new(&mut s.matrix, "Farbmatrix")).on_disabled_hover_text("Ohne das Standardprofil dieser Kamera nicht abschaltbar");
-        note(ui, if s.matrix { "Korrigiert jeden Farbton, ersetzt den Standard-Farblook" } else { "Aus: Standard-Farblook, nur ohne Farbstich" });
-        ui.checkbox(&mut s.finish, "Feinschliff");
+        ui.add_enabled(false, egui::Checkbox::new(&mut yes, "White balance"));
+        note(ui, c.as_ref().map_or("No chart assigned".into(), |c| format!("{} K, tint {:+}. Can be changed in your raw editor", wb(c).0, wb(c).1)));
+        ui.add_enabled(standard || !s.matrix, egui::Checkbox::new(&mut s.matrix, "Color matrix")).on_disabled_hover_text("Cannot be switched off without the standard profile of this camera");
+        note(ui, if s.matrix { "Corrects every hue, replaces the standard color look" } else { "Off: standard color look, only without color cast" });
+        ui.checkbox(&mut s.finish, "Finishing");
         if s.finish {
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
-                ui.checkbox(&mut s.auto, "Weiß- und Schwarzpunkt").on_hover_text("Je Foto: Belichtung anheben, bis die hellsten 5 % hell sind. Was dabei ausfressen würde, senkt der Regler Lichter. Danach geht das dunkelste 1 % auf Schwarz. Höchstens 2,5 Blenden, dunkler wird nie gemacht.");
+                ui.checkbox(&mut s.auto, "White and black point").on_hover_text("Per photo: raises the exposure until the brightest 5 % are bright. The Highlights slider catches what would clip. Then the darkest 1 % go to black. At most 2.5 stops, photos are never made darker.");
             });
             if let (true, Some(t)) = (s.auto, self.tone) {
                 ui.horizontal(|ui| {
                     ui.add_space(18.0);
-                    note(ui, format!("Belichtung {}, Lichter {}, Schwarz {}", if t.ev == 0.0 { "0".into() } else { format!("+{}", de(t.ev, 2)) }, t.lights, t.blacks));
+                    note(ui, format!("Exposure {}, Highlights {}, Blacks {}", if t.ev == 0.0 { "0".into() } else { format!("+{}", num(t.ev, 2)) }, t.lights, t.blacks));
                 });
             }
             ui.spacing_mut().slider_width = 130.0;
-            for (v, max, name) in [(&mut s.contrast, 60, "Kontrast"), (&mut s.sharp, 120, "Schärfe")] {
+            for (v, max, name) in [(&mut s.contrast, 60, "Contrast"), (&mut s.sharp, 120, "Sharpness")] {
                 ui.horizontal(|ui| {
                     ui.add_space(18.0);
                     ui.add_sized([62.0, 18.0], egui::Label::new(RichText::new(name).size(13.0)));
@@ -1915,29 +1934,29 @@ impl App {
                 });
             }
             let d = scene::Steps::default();
-            if (s.contrast, s.sharp) != (d.contrast, d.sharp) && ui.link("Standardwerte").clicked() {
+            if (s.contrast, s.sharp) != (d.contrast, d.sharp) && ui.link("Default values").clicked() {
                 (s.contrast, s.sharp) = (d.contrast, d.sharp);
             }
         } else {
-            note(ui, "Aus: keine Vorgabe");
+            note(ui, "Off: nothing is set");
         }
-        ui.checkbox(&mut s.linear, "Lineare Tonkurve");
-        note(ui, if s.linear { "Flacher und dunkler, nicht in der Vorschau sichtbar" } else { "Aus: übliche Kontrastkurve" });
-        ui.checkbox(&mut s.lens, "Objektivkorrektur");
-        note(ui, if s.lens { "Verzeichnung und Randabdunklung beim Entwickeln" } else { "Aus: keine Vorgabe" });
-        ui.checkbox(&mut s.ca, "Farbsäume entfernen");
-        note(ui, if s.ca { "Beim Entwickeln, nicht in der Vorschau sichtbar" } else { "Aus: keine Vorgabe" });
+        ui.checkbox(&mut s.linear, "Linear tone curve");
+        note(ui, if s.linear { "Flatter and darker, not visible in the preview" } else { "Off: the usual contrast curve" });
+        ui.checkbox(&mut s.lens, "Lens correction");
+        note(ui, if s.lens { "Distortion and vignetting, applied by your raw editor" } else { "Off: nothing is set" });
+        ui.checkbox(&mut s.ca, "Remove color fringes");
+        note(ui, if s.ca { "Applied by your raw editor, not visible in the preview" } else { "Off: nothing is set" });
         let s = *s;
-        // beim Ziehen eines Reglers erst nach dem Loslassen speichern
+        // while a slider is dragged, save only after it is released
         self.unsaved |= s != old;
         if self.unsaved && !ui.ctx().input(|i| i.pointer.any_down()) {
             self.unsaved = false;
             self.save_settings();
         }
         ui.add_space(4.0);
-        egui::CollapsingHeader::new("Dateiinhalt anzeigen").show(ui, |ui| {
+        egui::CollapsingHeader::new("Show file contents").show(ui, |ui| {
             let (Some(i), Some(c)) = (cur, &c) else {
-                note(ui, "Für dieses Foto wird nichts geschrieben");
+                note(ui, "Nothing is written for this photo");
                 return;
             };
             let Some(shot) = self.link[i].as_ref().and_then(|l| self.photos.iter().flatten().find(|p| p.path == *l)) else { return };
@@ -1948,43 +1967,43 @@ impl App {
                 self.xmp_view = Some((key, scene::xmp(old.as_deref(), &name, wb(c), s, self.tone).unwrap_or_else(|e| e)));
             }
             ui.strong(format!("{}.xmp", self.paths[i].file_stem().unwrap_or_default().to_string_lossy()));
-            note(ui, "Neben dem RAW, vorhandene Angaben bleiben erhalten");
+            note(ui, "Next to the RAW file, existing entries are kept");
             ui.label(RichText::new(self.xmp_view.as_ref().map_or("", |v| &v.1)).monospace().size(10.5));
             if !s.matrix && !s.linear {
-                note(ui, "Kein eigenes Kameraprofil, das Standardprofil genügt");
+                note(ui, "No separate camera profile, the standard profile is enough");
                 return;
             }
             ui.strong(format!("{name}.dcp"));
             note(ui, scene::profile_dir().display().to_string());
             if s.matrix {
-                note(ui, "Matrix Kamera nach sRGB");
+                note(ui, "Matrix camera to sRGB");
                 for r in c.matrix {
                     ui.label(RichText::new(format!("{:>7.3} {:>7.3} {:>7.3}", r[0], r[1], r[2])).monospace());
                 }
             } else {
-                note(ui, "Standardprofil der Kamera mit linearer Tonkurve");
+                note(ui, "Standard profile of the camera with a linear tone curve");
             }
         });
-        if log_path().exists() && ui.link("Protokoll öffnen").on_hover_text(log_path().display().to_string()).clicked() {
+        if log_path().exists() && ui.link("Open log").on_hover_text(log_path().display().to_string()).clicked() {
             let cmd = if cfg!(windows) { "notepad" } else { "open" };
             if let Err(e) = std::process::Command::new(cmd).arg(log_path()).spawn() {
-                self.status = format!("Protokoll nicht geöffnet: {e}");
+                self.status = format!("Log not opened: {e}");
             }
         }
     }
 
     fn correction_card(&mut self, ui: &mut Ui) {
-        head(ui, "Korrektur", HELP_FIT);
+        head(ui, "Correction", HELP_FIT);
         if let Some(i) = self.cur.filter(|&i| i < self.paths.len()) {
-            let named = |k: usize, s: &PathBuf| if self.has_chart(Some(s)) { format!("Szene {}, Chart {}", k + 1, Self::stem(s)) } else { format!("Szene {}, ohne Chart", k + 1) };
+            let named = |k: usize, s: &PathBuf| if self.has_chart(Some(s)) { format!("Scene {}, chart {}", k + 1, Self::stem(s)) } else { format!("Scene {}, no chart", k + 1) };
             let hand = self.photos[i].as_ref().is_some_and(|p| self.manual.contains_key(&scene::key(p)));
             let text = match self.link[i].as_ref() {
-                Some(s) => format!("{}{}", self.scene_no(s).map_or_else(|| Self::stem(s), |k| named(k, s)), if hand { "" } else { " (automatisch)" }),
-                None => "Ohne Korrektur".into(),
+                Some(s) => format!("{}{}", self.scene_no(s).map_or_else(|| Self::stem(s), |k| named(k, s)), if hand { "" } else { " (automatic)" }),
+                None => "Without correction".into(),
             };
             let mut pick: Option<Option<Option<PathBuf>>> = None;
             egui::ComboBox::from_id_salt("chart").width(ui.available_width() - 8.0).selected_text(text).show_ui(ui, |ui| {
-                if ui.button("Automatisch (letztes Chart)").clicked() {
+                if ui.button("Automatic (last chart)").clicked() {
                     pick = Some(None);
                 }
                 for (k, s) in self.scenes.iter().enumerate() {
@@ -1992,22 +2011,22 @@ impl App {
                         pick = Some(Some(Some(s.clone())));
                     }
                 }
-                if ui.button("Ohne Korrektur").clicked() {
+                if ui.button("Without correction").clicked() {
                     pick = Some(Some(None));
                 }
             });
             if self.sel.len() > 1 {
-                ui.weak(format!("gilt für {} markierte Fotos", self.sel.len()));
+                ui.weak(format!("applies to {} selected photos", self.sel.len()));
             }
             if let Some(h) = self.hints[i] {
-                ui.colored_label(WARN, format!("Anderes Licht? {h}")).on_hover_text("Vergleich der Kameraautomatik mit dem Chartfoto. Nur ein Verdacht: Stimmt die Szene, einfach ihre Nummer drücken, dann verschwindet der Hinweis.");
+                ui.colored_label(WARN, format!("Different light? {h}")).on_hover_text("Compares the camera's automatic settings with the chart photo. Only a suspicion: if the scene is right, press its number and the hint disappears.");
             }
             if let Some(p) = pick {
                 self.put(p);
             }
             let mut look = false;
             if let Some(c) = self.corr(i) {
-                egui::Grid::new("werte").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
+                egui::Grid::new("values").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
                     let mut row = |a: &str, b: String| {
                         ui.weak(a);
                         ui.label(b);
@@ -2015,40 +2034,40 @@ impl App {
                     };
                     row("Chart", if c.serial == chart::PASSPORT { c.chart_name.clone() } else { label(c.serial) });
                     let m = c.mean();
-                    row("Genauigkeit", format!("ΔE {}, {}", de(m, 2), if m < 1.5 { "sehr gut" } else if m < 3.0 { "gut" } else { "bitte prüfen" }));
-                    row("Neutralpunkt", c.gray_spread.map_or("nicht geeicht".into(), |s| format!("Graufelder, ±{} %", de(s, 1))));
-                }).response.on_hover_text(format!("Schlechtestes Feld: ΔE {}\nKreuzprüfung: ΔE {}\nLichtabfall über das Chart: {}", de(c.max(), 2), de(c.loo, 2), c.light.map_or("nicht messbar".into(), |l| format!("{:.0} %", l * 100.0))));
+                    row("Accuracy", format!("ΔE {}, {}", num(m, 2), if m < 1.5 { "very good" } else if m < 3.0 { "good" } else { "please check" }));
+                    row("Neutral point", c.gray_spread.map_or("not calibrated".into(), |s| format!("Gray patches, ±{} %", num(s, 1))));
+                }).response.on_hover_text(format!("Worst patch: ΔE {}\nCross-check: ΔE {}\nLight falloff across the chart: {}", num(c.max(), 2), num(c.loo, 2), c.light.map_or("not measurable".into(), |l| format!("{:.0} %", l * 100.0))));
                 if let Some(k) = self.photos[i].as_ref().filter(|p| p.model != c.camera) {
-                    ui.colored_label(WARN, format!("Chart stammt von {}, Foto von {}", c.camera, k.model));
+                    ui.colored_label(WARN, format!("The chart is from {}, the photo from {}", c.camera, k.model));
                 }
                 if let (Some((f, p)), Some(w)) = (&c.pick, c.wb) {
-                    note(ui, format!("Pipette auf {f} ergibt {} K / {:+}. Danach Temperatur {:+} K, Tönung {:+}", p.0, p.1, i64::from(w.0) - i64::from(p.0), w.1 - p.1)).on_hover_text(HELP_PICK);
+                    note(ui, format!("The eyedropper on {f} gives {} K / {:+}. Then set temperature {:+} K, tint {:+}", p.0, p.1, i64::from(w.0) - i64::from(p.0), w.1 - p.1)).on_hover_text(HELP_PICK);
                 }
-                look = ui.button("Farbfit ansehen").clicked();
+                look = ui.button("View color fit").clicked();
             }
             if self.photos[i].as_ref().is_some_and(|p| p.chart.is_none()) {
                 match self.solved.get(&self.paths[i]) {
                     None => {
-                        if ui.link("Auf diesem Foto nach einem Chart suchen").on_hover_text("Falls ein kleines oder dunkles Chart übersehen wurde").clicked() {
+                        if ui.link("Look for a chart in this photo").on_hover_text("In case a small or dark chart was missed").clicked() {
                             self.solve(self.paths[i].clone());
                         }
                     }
                     Some(Some(Err(e))) => { ui.colored_label(WARN, e); }
-                    Some(_) => { note(ui, "Suche läuft …"); }
+                    Some(_) => { note(ui, "Searching …"); }
                 }
             }
             if look {
                 self.view = View::Fit;
             }
         } else {
-            note(ui, "Kein Foto ausgewählt");
+            note(ui, "No photo selected");
         }
     }
 
     fn transfer_card(&mut self, ui: &mut Ui) {
-        head(ui, "Übertragen", HELP_MOVE);
+        head(ui, "Transfer", HELP_MOVE);
         ui.horizontal(|ui| {
-            for (m, n, t) in [(Mode::Copy, "Kopieren", "Originale bleiben, Kopien mit Korrektur im Zielordner"), (Mode::Move, "Verschieben", "Originale werden nach geprüfter Kopie gelöscht"), (Mode::InPlace, "Vor Ort", "Fotos bleiben liegen, nur die Korrektur wird daneben abgelegt")] {
+            for (m, n, t) in [(Mode::Copy, "Copy", "Originals stay, copies with the correction go to the destination folder"), (Mode::Move, "Move", "Originals are deleted after the copy has been verified"), (Mode::InPlace, "In place", "Photos stay where they are, only the correction is stored next to them")] {
                 if ui.selectable_value(&mut self.set.mode, m, n).on_hover_text(t).changed() {
                     self.confirm_move = false;
                 }
@@ -2056,39 +2075,39 @@ impl App {
         });
         if self.set.mode != Mode::InPlace {
             ui.horizontal(|ui| {
-                if ui.button("Zielordner …").clicked() {
+                if ui.button("Destination …").clicked() {
                     if let Some(p) = rfd::FileDialog::new().pick_folder() {
                         self.set.target = Some(p);
                         self.save_settings();
                     }
                 }
-                let t = self.set.target.as_ref().map_or("nicht gewählt".into(), |p| p.display().to_string());
+                let t = self.set.target.as_ref().map_or("not selected".into(), |p| p.display().to_string());
                 ui.add(egui::Label::new(RichText::new(&t).size(12.0).color(DIM)).truncate()).on_hover_text(&t);
             });
-            ui.checkbox(&mut self.set.by_day, "Nach Jahr und Tag ordnen");
+            ui.checkbox(&mut self.set.by_day, "Sort by year and day");
         }
-        ui.checkbox(&mut self.only_sel, format!("Nur ausgewählte Fotos ({})", self.sel.len()));
+        ui.checkbox(&mut self.only_sel, format!("Selected photos only ({})", self.sel.len()));
         let n = if self.only_sel { self.sel.len() } else { self.paths.len() };
         let with = (0..self.paths.len()).filter(|i| (!self.only_sel || self.sel.contains(i)) && self.corr(*i).is_some()).count();
-        note(ui, format!("{n} Fotos, {with} mit Korrektur"));
+        note(ui, format!("{n} photos, {with} with correction"));
         let busy = self.busy();
-        // nur für Prüfläufe: legt los, sobald alles gelesen ist
+        // for test runs only: starts as soon as everything has been read
         if busy == 0 && self.job.total == 0 && self.set.mode == Mode::Copy && self.set.target.is_some() && std::env::var_os("FARBTREU_RUN").is_some() && self.paths.iter().enumerate().all(|(i, _)| self.corr(i).is_some()) {
             self.start_transfer();
         }
         let ready = n > 0 && busy == 0 && !self.job.running && (self.set.mode == Mode::InPlace || self.set.target.is_some());
         if self.confirm_move && self.set.mode == Mode::Move {
-            ui.colored_label(WARN, format!("{n} Originale nach geprüfter Kopie löschen?"));
+            ui.colored_label(WARN, format!("Delete {n} originals after verified copies?"));
             ui.horizontal(|ui| {
-                if ui.add_enabled(ready, egui::Button::new("Ja, verschieben")).clicked() {
+                if ui.add_enabled(ready, egui::Button::new("Yes, move")).clicked() {
                     self.confirm_move = false;
                     self.start_transfer();
                 }
-                if ui.button("Abbrechen").clicked() {
+                if ui.button("Cancel").clicked() {
                     self.confirm_move = false;
                 }
             });
-        } else if primary(ui, ready, match self.set.mode { Mode::Copy => "Fotos kopieren", Mode::Move => "Fotos verschieben", Mode::InPlace => "Korrektur ablegen" }) {
+        } else if primary(ui, ready, match self.set.mode { Mode::Copy => "Copy photos", Mode::Move => "Move photos", Mode::InPlace => "Store correction" }) {
             if self.set.mode == Mode::Move {
                 self.confirm_move = true;
             } else {
@@ -2096,7 +2115,7 @@ impl App {
             }
         }
         if busy > 0 {
-            note(ui, format!("{busy} Dateien werden gelesen …"));
+            note(ui, format!("Reading {busy} files …"));
         }
         if self.job.total > 0 {
             ui.add(egui::ProgressBar::new(self.job.done as f32 / self.job.total as f32).text(format!("{} / {}", self.job.done, self.job.total)));
@@ -2105,17 +2124,17 @@ impl App {
     }
 
     fn print_tab(&mut self, ui: &mut Ui) {
-        egui::SidePanel::right("druck").exact_width(330.0).show_inside(ui, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            head(ui, "Neuer Druck", HELP_PRINT);
+        egui::SidePanel::right("print").exact_width(330.0).show_inside(ui, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            head(ui, "New print", HELP_PRINT);
             ui.add_space(6.0);
             let mut changed = false;
             ui.horizontal(|ui| {
-                changed |= ui.radio_value(&mut self.card, false, "Testchart").changed();
-                changed |= ui.radio_value(&mut self.card, true, "Graukarte").on_hover_text("Ganze Karte neutral grau, für die Weißabgleich-Pipette in jedem Programm").changed();
+                changed |= ui.radio_value(&mut self.card, false, "Test chart").changed();
+                changed |= ui.radio_value(&mut self.card, true, "Gray card").on_hover_text("Whole card in neutral gray, for the white balance eyedropper in any program").changed();
             });
-            ui.label("Farbstich ausgleichen nach");
-            egui::ComboBox::from_id_salt("basis").width(290.0).selected_text(self.base.map_or("ohne Ausgleich".into(), label)).show_ui(ui, |ui| {
-                changed |= ui.selectable_value(&mut self.base, None, "ohne Ausgleich").changed();
+            ui.label("Compensate color cast using");
+            egui::ComboBox::from_id_salt("base").width(290.0).selected_text(self.base.map_or("no compensation".into(), label)).show_ui(ui, |ui| {
+                changed |= ui.selectable_value(&mut self.base, None, "no compensation").changed();
                 for c in self.charts.iter().filter(|c| c.serial > 0 && !c.gray.is_empty()) {
                     changed |= ui.selectable_value(&mut self.base, Some(c.serial), format!("{} · {} · {}", label(c.serial), c.printer, c.profile)).changed();
                 }
@@ -2123,32 +2142,32 @@ impl App {
             let based = self.base.and_then(|b| self.charts.iter().find(|c| c.serial == b)).cloned();
             if let (Some(b), Some(i)) = (&based, &self.set.icc) {
                 if i.file_name().is_some_and(|n| n.to_string_lossy() != b.profile.as_str()) {
-                    ui.colored_label(WARN, "Diese Eichung gehört zu einem anderen ICC-Profil");
+                    ui.colored_label(WARN, "This calibration belongs to a different ICC profile");
                 }
             }
             ui.label("Name");
             changed |= ui.text_edit_singleline(&mut self.name).changed();
-            ui.label("Seriennummer");
+            ui.label("Serial number");
             ui.horizontal(|ui| {
                 changed |= ui.add(egui::DragValue::new(&mut self.serial).range(1..=chart::MAX_SERIAL)).changed();
                 ui.strong(label(self.serial));
             });
             let exists = self.charts.iter().any(|c| c.serial == self.serial);
             if exists && !self.card {
-                ui.colored_label(WARN, "Nummer ist vergeben. Drucken ersetzt die vorhandene Eichung.");
+                ui.colored_label(WARN, "This number is in use. Printing replaces the existing calibration.");
             }
-            ui.label("ICC-Profil (Drucker und Papier)");
-            if ui.button("Profil wählen …").clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("ICC-Profil", &["icc", "icm"]).pick_file() {
+            ui.label("ICC profile (printer and paper)");
+            if ui.button("Choose profile …").clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("ICC profile", &["icc", "icm"]).pick_file() {
                     self.set.icc = Some(p);
                     self.save_settings();
                     changed = true;
                 }
             }
-            ui.weak(self.set.icc.as_ref().map_or("nicht gewählt".into(), |p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()));
-            ui.label("Drucker");
+            ui.weak(self.set.icc.as_ref().map_or("not selected".into(), |p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()));
+            ui.label("Printer");
             let old = self.set.printer.clone();
-            egui::ComboBox::from_id_salt("drucker").width(290.0).selected_text(&self.set.printer).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("printer").width(290.0).selected_text(&self.set.printer).show_ui(ui, |ui| {
                 for p in &self.printers {
                     ui.selectable_value(&mut self.set.printer, p.clone(), p);
                 }
@@ -2157,7 +2176,7 @@ impl App {
                 self.dev = None;
                 changed = true;
             }
-            if ui.button("Druckereinstellungen …").clicked() {
+            if ui.button("Printer settings …").clicked() {
                 match printing::dialog(&self.set.printer, self.dev.as_ref()) {
                     Ok(Some(d)) => self.dev = Some(d),
                     Ok(None) => {}
@@ -2181,61 +2200,61 @@ impl App {
             }
             if let Some(r) = &self.rendered {
                 let de: Vec<f64> = r.expect.iter().map(|(_, s, l)| core::de2000(*s, *l)).collect();
-                ui.label(format!("Erwartete Abweichung: ΔE {}", self::de(de.iter().sum::<f64>() / de.len() as f64, 1)));
+                ui.label(format!("Expected deviation: ΔE {}", self::num(de.iter().sum::<f64>() / de.len() as f64, 1)));
                 for ((n, _, l), d) in r.expect.iter().zip(&de).filter(|x| *x.1 > 2.0).take(if self.base.is_some() { 6 } else { 0 }) {
-                    note(ui, format!("{}: außerhalb des Druckfarbraums, ΔE {}", chart::nice(n), self::de(*d, 1))).on_hover_text(format!("Gedruckt wird L {:.0}  a {:.0}  b {:.0}", l[0], l[1], l[2]));
+                    note(ui, format!("{}: outside the printer gamut, ΔE {}", (n).to_string(), self::num(*d, 1))).on_hover_text(format!("Prints as L {:.0}  a {:.0}  b {:.0}", l[0], l[1], l[2]));
                 }
-                if ui.button("Als PNG speichern …").clicked() {
+                if ui.button("Save as PNG …").clicked() {
                     if let Some(p) = rfd::FileDialog::new().set_file_name(format!("{}.png", label(self.serial))).save_file() {
                         self.status = match chart::save_png(&r.rgb, &p) {
-                            Ok(()) => match r.chart.clone() { Some(c) => self.printed_chart(c, "PNG gespeichert. "), None => "PNG gespeichert".into() },
+                            Ok(()) => match r.chart.clone() { Some(c) => self.printed_chart(c, "PNG saved. "), None => "PNG saved".into() },
                             Err(e) => e,
                         };
                     }
                 }
             }
-            if self.rendered.is_some() && !self.confirm && primary(ui, !self.set.printer.is_empty(), "Drucken") {
+            if self.rendered.is_some() && !self.confirm && primary(ui, !self.set.printer.is_empty(), "Print") {
                 self.confirm = true;
             }
             if self.confirm {
-                ui.colored_label(ACCENT, format!("1 Blatt auf „{}“ drucken?", self.set.printer));
+                ui.colored_label(ACCENT, format!("Print 1 sheet on “{}”?", self.set.printer));
                 ui.horizontal(|ui| {
-                    if ui.button("Ja, drucken").clicked() {
+                    if ui.button("Yes, print").clicked() {
                         self.confirm = false;
-                        self.status = "Druckauftrag wird gesendet …".into();
+                        self.status = "Sending print job …".into();
                         if let Some(r) = &self.rendered {
-                            let (im, p, d, t) = (r.rgb.clone(), self.set.printer.clone(), self.dev.clone(), if self.card { "Graukarte".into() } else { label(self.serial) });
+                            let (im, p, d, t) = (r.rgb.clone(), self.set.printer.clone(), self.dev.clone(), if self.card { "Gray card".into() } else { label(self.serial) });
                             self.spawn(move |tx| {
                                 let _ = tx.send(Msg::Printed(printing::print(&p, d.as_ref(), &im, &t)));
                             });
                         }
                     }
-                    if ui.button("Abbrechen").clicked() {
+                    if ui.button("Cancel").clicked() {
                         self.confirm = false;
                     }
                 });
             }
             ui.add_space(10.0);
-note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits eingerechnet.");
+note(ui, "Switch off color corrections in the printer driver, the profile has already been applied.");
         }));
         egui::CentralPanel::default().show_inside(ui, |ui| match &self.sheet {
             Some(t) => {
-                note(ui, "Druckdatei in Gerätefarben, am Bildschirm nicht farbrichtig");
+                note(ui, "Print file in device colors, not color-accurate on screen");
                 ui.add(egui::Image::new(t).shrink_to_fit());
             }
             None => {
-                ui.centered_and_justified(|ui| ui.weak("ICC-Profil wählen, dann erscheint hier die Vorschau"));
+                ui.centered_and_justified(|ui| ui.weak("Choose an ICC profile to see the preview here"));
             }
         });
     }
 
     fn chart_list(&mut self, ui: &mut Ui) {
-        head(ui, "Meine Charts", HELP_LIST);
-        if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("Neues Chart")).clicked() {
+        head(ui, "My charts", HELP_LIST);
+        if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("New chart")).clicked() {
             self.step = Step::Print;
         }
         ui.add_space(6.0);
-        egui::TopBottomPanel::bottom("abgleich").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("backup").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
             card(ui, |ui| self.sync_card(ui));
             ui.add_space(8.0);
         });
@@ -2244,18 +2263,18 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             for c in self.charts.iter().rev() {
                 let pass = c.serial == chart::PASSPORT;
                 let on = self.shop_chart == c.serial;
-                let state = if pass { "Herstellerwerte, keine Eichung nötig".to_string() } else { match c.neutral_field() { None => "nicht geeicht".to_string(), Some((i, _)) => format!("geeicht  ·  Neutralgrau {}", c.patches[i].id) } };
+                let state = if pass { "Needs no calibration".to_string() } else { match c.neutral_field() { None => "not calibrated".to_string(), Some((i, _)) => format!("calibrated  ·  neutral gray {}", c.patches[i].id) } };
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 58.0), egui::Sense::click());
                 let p = ui.painter_at(rect);
                 p.rect_filled(rect, 8.0, if on { Color32::from_rgb(52, 86, 136) } else if resp.hovered() { Color32::from_gray(52) } else { CARD });
                 p.text(rect.min + egui::vec2(12.0, 10.0), egui::Align2::LEFT_TOP, if pass { "ColorChecker".into() } else { label(c.serial) }, egui::FontId::proportional(15.0), Color32::WHITE);
-                p.text(egui::pos2(rect.right() - 12.0, rect.top() + 12.0), egui::Align2::RIGHT_TOP, if pass { "24 Felder".into() } else { chart::date_de(&c.created) }, egui::FontId::proportional(12.0), if on { Color32::from_gray(210) } else { DIM });
+                p.text(egui::pos2(rect.right() - 12.0, rect.top() + 12.0), egui::Align2::RIGHT_TOP, if pass { "24 patches".into() } else { c.created.clone() }, egui::FontId::proportional(12.0), if on { Color32::from_gray(210) } else { DIM });
                 p.text(rect.min + egui::vec2(12.0, 33.0), egui::Align2::LEFT_TOP, state, egui::FontId::proportional(12.0), if c.gray.is_empty() { WARN } else if on { Color32::from_gray(225) } else { DIM });
                 if resp.on_hover_text(&c.name).clicked() && !on {
                     self.shop_chart = c.serial;
                     again = matches!(&self.shop_corr, Some(Ok(k)) if k.seen.contains(&c.serial));
                     if !again {
-                        // Foto gehört zum vorher gewählten Chart
+                        // the photo belongs to the previously selected chart
                         (self.shop_photo, self.shop_tex, self.shop_corr) = (None, None, None);
                     }
                     self.step = if !c.gray.is_empty() { Step::Check } else if again { Step::Calibrate } else { Step::Shoot };
@@ -2267,13 +2286,13 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
         }
     }
 
-    /// Drucken, fotografieren, eichen und prüfen in einem Bereich.
+    /// Print, photograph, calibrate and check in one place.
     fn workshop(&mut self, ui: &mut Ui) {
         let c = self.charts.iter().find(|c| c.serial == self.shop_chart).cloned();
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            for (s, n) in [(Step::Print, "1  Drucken"), (Step::Shoot, "2  Fotografieren"), (Step::Calibrate, "3  Eichen"), (Step::Check, "4  Prüfen")] {
-                // der ColorChecker ist ab Werk vermessen
+            for (s, n) in [(Step::Print, "1  Print"), (Step::Shoot, "2  Photograph"), (Step::Calibrate, "3  Calibrate"), (Step::Check, "4  Check")] {
+                // the ColorChecker is measured at the factory
                 let on = self.shop_chart != chart::PASSPORT || matches!(s, Step::Print | Step::Check);
                 ui.add_enabled_ui(on, |ui| ui.selectable_value(&mut self.step, s, RichText::new(n).size(15.0)));
             }
@@ -2300,8 +2319,8 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
         let mut pick = false;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(640.0);
-            head(ui, "Eichfoto aufnehmen", HELP_REF);
-            ui.label("Einmal je Druck. Danach ist der Farbstich dieses Drucks bekannt.");
+            head(ui, "Take the calibration photo", HELP_REF);
+            ui.label("Once per print. After that, the color cast of this print is known.");
             ui.add_space(8.0);
             for (n, (t, d)) in SHOOT.iter().enumerate() {
                 ui.horizontal_top(|ui| {
@@ -2314,7 +2333,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
                 ui.add_space(6.0);
             }
             ui.set_max_width(260.0);
-            pick = primary(ui, true, "Eichfoto öffnen …");
+            pick = primary(ui, true, "Open calibration photo …");
         });
         if pick {
             self.shop_pick();
@@ -2323,8 +2342,8 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
     fn shop_calibrate(&mut self, ui: &mut Ui) {
         let mut pick = false;
         ui.horizontal(|ui| {
-            head(ui, "Eichen", HELP_CAL);
-            pick = ui.button("Anderes Foto …").clicked();
+            head(ui, "Calibrate", HELP_CAL);
+            pick = ui.button("Another photo …").clicked();
             if let Some(p) = &self.shop_photo {
                 ui.weak(p.file_name().unwrap_or_default().to_string_lossy());
             }
@@ -2333,15 +2352,15 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             self.shop_pick();
         }
         let Some(p) = self.shop_photo.clone() else {
-            note(ui, "Foto öffnen oder hierher ziehen, auf dem Chart und Neutralgrau nebeneinander liegen.");
+            note(ui, "Open a photo, or drop one here, that shows the chart and the neutral gray reference side by side.");
             return;
         };
         match &self.shop_corr {
-            None => { ui.weak("Chart wird gesucht …"); return; }
+            None => { ui.weak("Looking for the chart …"); return; }
             Some(Err(e)) => { ui.colored_label(WARN, e); }
             Some(Ok(k)) if k.serial == chart::PASSPORT => {
-                ui.label("ColorChecker Passport erkannt. Damit werden alle 24 Felder des eigenen Charts gemessen.");
-                if ui.add_enabled(!self.shop_busy, egui::Button::new("Alle Felder messen")).clicked() {
+                ui.label("ColorChecker Passport detected. It will be used to measure all 24 patches of your own chart.");
+                if ui.add_enabled(!self.shop_busy, egui::Button::new("Measure all patches")).clicked() {
                     let charts = self.charts.clone();
                     self.shop_busy = true;
                     self.spawn(move |tx| {
@@ -2351,9 +2370,9 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             }
             Some(Ok(k)) => {
                 let known = self.charts.iter().any(|c| c.serial == k.serial && !c.gray.is_empty());
-                ui.colored_label(ACCENT, format!("{} erkannt. Jetzt mitten auf das Neutralgrau klicken.{}", label(k.serial), if known { " Die bisherige Eichung wird ersetzt." } else { "" }));
+                ui.colored_label(ACCENT, format!("{} detected. Now click the middle of the neutral gray reference.{}", label(k.serial), if known { " The existing calibration will be replaced." } else { "" }));
                 if k.seen.len() > 1 {
-                    ui.weak(format!("Auf dem Foto liegen {}. Geeicht wird {}, Auswahl in der Liste links.", k.seen.iter().map(|s| label(*s)).collect::<Vec<_>>().join(" und "), label(k.serial)));
+                    ui.weak(format!("The photo shows {}. {} will be calibrated, choose another in the list on the left.", k.seen.iter().map(|s| label(*s)).collect::<Vec<_>>().join(" and "), label(k.serial)));
                 }
                 if let Some(t) = &self.shop_tex {
                     let (a, s) = (ui.available_size(), t.size_vec2());
@@ -2362,7 +2381,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
                         let h = (q - r.rect.min) / r.rect.size();
                         let (charts, serial) = (self.charts.clone(), k.serial);
                         self.shop_busy = true;
-                        self.status = "Eichung läuft …".into();
+                        self.status = "Calibrating …".into();
                         self.spawn(move |tx| {
                             let _ = tx.send(Msg::Calibrated(scene::calibrate(&p, f64::from(h.x), f64::from(h.y), &charts, serial).map(Box::new)));
                         });
@@ -2371,7 +2390,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             }
         }
     }
-    /// Foto hinter der Auswertung, klein über dem Farbfit. Klick zeigt es groß.
+    /// Photo behind the evaluation, small above the color fit. A click shows it large.
     fn shop_strip(&mut self, ui: &mut Ui, serial: u32) {
         let Some(p) = self.shop_photo.clone() else { return };
         let gauge = chart::gauge_photo(serial);
@@ -2381,21 +2400,21 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             if let Some(t) = &self.shop_tex {
                 let s = t.size_vec2();
                 let r = ui.add(egui::Image::new((t.id(), s * (130.0 / s.y))).corner_radius(6.0).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-                if r.on_hover_text(if self.shop_big { "Farbfit zeigen" } else { "Foto groß zeigen" }).clicked() {
+                if r.on_hover_text(if self.shop_big { "Show color fit" } else { "Show photo large" }).clicked() {
                     self.shop_big = !self.shop_big;
                 }
             }
             ui.vertical(|ui| {
-                ui.strong(if own { "Eichfoto" } else { "Chartfoto" });
+                ui.strong(if own { "Calibration photo" } else { "Chart photo" });
                 note(ui, chart::photo_name(&p));
                 if own {
-                    note(ui, "Mit diesem Foto wurde geeicht, ΔE fällt hier deshalb klein aus. Wie gut das Chart trifft, zeigt ein anderes Foto.");
+                    note(ui, "The chart was calibrated with this photo, so ΔE is small here by design. Another photo shows how accurate the chart really is.");
                 }
-                if self.shop_tex.is_some() && ui.link(if self.shop_big { "Farbfit zeigen" } else { "Groß zeigen" }).clicked() {
+                if self.shop_tex.is_some() && ui.link(if self.shop_big { "Show color fit" } else { "Enlarge" }).clicked() {
                     self.shop_big = !self.shop_big;
                 }
-                pick = ui.link("Anderes Foto …").clicked();
-                back = gauge.is_some() && !own && ui.link("Zum Eichfoto").clicked();
+                pick = ui.link("Another photo …").clicked();
+                back = gauge.is_some() && !own && ui.link("To the calibration photo").clicked();
             });
         });
         ui.add_space(6.0);
@@ -2409,7 +2428,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
     }
     fn shop_check(&mut self, ui: &mut Ui, c: Option<Chart>) {
         let Some(c) = c else {
-            ui.weak("Noch kein Chart vorhanden");
+            ui.weak("No chart yet");
             return;
         };
         let best = c.neutral_field();
@@ -2417,21 +2436,21 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 match best {
-                    None => { ui.colored_label(WARN, "Noch nicht geeicht. Weiter mit Schritt 2."); }
+                    None => { ui.colored_label(WARN, "Not calibrated yet. Continue with step 2."); }
                     Some((i, d)) => {
-                        ui.label(RichText::new(format!("Neutralgrau: {} {}", c.patches[i].id, chart::nice(&c.patches[i].name))).size(18.0).strong());
-                        info(ui, "Neutralgrau dieses Charts", HELP_CHECK);
-                        note(ui, format!("Farbstich höchstens {} %. {}", de(d, 1), if d <= 2.0 { "Für jede Weißabgleich-Pipette geeignet." } else if d <= 3.5 { "Für die Pipette brauchbar." } else { "Nach der Pipette den angezeigten Ausgleich eingeben, siehe Fotos, Korrektur." }));
+                        ui.label(RichText::new(format!("Neutral gray: {} {}", c.patches[i].id, (&c.patches[i].name).to_string())).size(18.0).strong());
+                        info(ui, "Neutral gray of this chart", HELP_CHECK);
+                        note(ui, format!("Color cast at most {} %. {}", num(d, 1), if d <= 2.0 { "Suitable for any white balance eyedropper." } else if d <= 3.5 { "Usable for the eyedropper." } else { "After using the eyedropper, enter the offset shown under Photos, Correction." }));
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| again = best.is_some() && c.serial != chart::PASSPORT && ui.button("Korrigiert nachdrucken …").clicked());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| again = best.is_some() && c.serial != chart::PASSPORT && ui.button("Reprint corrected …").clicked());
             });
             if best.is_some() {
                 ui.horizontal(|ui| {
                     for (i, p) in c.patches.iter().enumerate().skip(18) {
                         let Some(g) = c.gray.get(&p.id) else { continue };
                         let on = best.is_some_and(|b| b.0 == i);
-                        ui.label(RichText::new(format!("{} {}", p.id, chart::nice(&p.name))).size(12.0).color(if on { ACCENT } else { Color32::from_gray(225) }));
+                        ui.label(RichText::new(format!("{} {}", p.id, (&p.name).to_string())).size(12.0).color(if on { ACCENT } else { Color32::from_gray(225) }));
                         note(ui, format!("R {}  B {} %", signed(g[0]), signed(g[1])));
                         ui.add_space(8.0);
                     }
@@ -2445,7 +2464,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             return;
         }
         if self.shop_photo.is_none() {
-            // Eichfoto, sonst das gemerkte Foto, sonst ein gerade geladenes mit diesem Chart
+            // calibration photo, else the remembered photo, else one just loaded with this chart
             let known = self.set.shots.get(&c.serial).filter(|p| p.exists()).cloned();
             let open = || self.solved.iter().find(|(p, r)| matches!(r, Some(Ok(k)) if k.serial == c.serial) && p.exists()).map(|x| x.0.clone());
             if let Some(p) = chart::gauge_photo(c.serial).or(known).or_else(open) {
@@ -2468,14 +2487,14 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
             ui.colored_label(WARN, e);
         }
         if self.shop_busy {
-            note(ui, "Auswertung läuft …");
-        } else if self.shop_photo.is_none() && ui.button("Chartfoto öffnen, Farbfit zeigen …").clicked() {
+            note(ui, "Evaluating …");
+        } else if self.shop_photo.is_none() && ui.button("Open chart photo, show color fit …").clicked() {
             self.shop_pick();
             self.step = Step::Check;
         }
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            note(ui, format!("{}   ·   {}   ·   {}", c.printer, c.profile, chart::date_de(&c.created)));
-            note(ui, format!("Farbwerte: {}", chart::nice(&c.reference)));
+            note(ui, format!("{}   ·   {}   ·   {}", c.printer, c.profile, c.created.clone()));
+            note(ui, format!("Color values: {}", (&c.reference).to_string()));
             ui.add_space(6.0);
             egui::Grid::new(c.serial).spacing([6.0, 6.0]).show(ui, |ui| {
                 for (i, p) in c.patches.iter().enumerate() {
@@ -2483,7 +2502,7 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
                     let (r, _) = ui.allocate_exact_size(egui::vec2(128.0, 52.0), egui::Sense::hover());
                     ui.painter().rect_filled(r, 4.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
                     let ink = if p.lab[0] > 55.0 { Color32::BLACK } else { Color32::WHITE };
-                    ui.painter().text(r.min + egui::vec2(6.0, 5.0), egui::Align2::LEFT_TOP, format!("{} {}\n{:.0} / {:.0} / {:.0}", p.id, chart::nice(&p.name), p.lab[0], p.lab[1].round() + 0.0, p.lab[2].round() + 0.0), egui::FontId::proportional(12.0), ink);
+                    ui.painter().text(r.min + egui::vec2(6.0, 5.0), egui::Align2::LEFT_TOP, format!("{} {}\n{:.0} / {:.0} / {:.0}", p.id, (&p.name).to_string(), p.lab[0], p.lab[1].round() + 0.0, p.lab[2].round() + 0.0), egui::FontId::proportional(12.0), ink);
                     if best.is_some_and(|b| b.0 == i) {
                         ui.painter().rect_stroke(r, 4.0, egui::Stroke::new(3.0_f32, ACCENT), egui::StrokeKind::Outside);
                     }
@@ -2492,10 +2511,10 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
                     }
                 }
             });
-            note(ui, "Werte: L / a / b. Blau umrandet: empfohlenes Neutralgrau.");
+            note(ui, "Values: L / a / b. Blue outline: recommended neutral gray.");
             if c.serial == chart::PASSPORT {
                 ui.add_space(14.0);
-                ui.label(RichText::new("Wozu die Felder da sind").size(15.0).strong());
+                ui.label(RichText::new("What the patches are for").size(15.0).strong());
                 ui.set_max_width(800.0);
                 for (a, b) in FIELDS {
                     ui.add_space(5.0);
@@ -2507,15 +2526,15 @@ note(ui, "Farbkorrekturen im Druckertreiber ausschalten, das Profil ist bereits 
     }
 }
 
-/// Weißabgleich, wie er in den Reglern steht
+/// White balance as shown on the sliders
 fn wb(c: &Correction) -> (u32, i32) {
     c.wb.unwrap_or((core::TEMP, core::TINT))
 }
 
-// ---------- Auswertung ----------
+// ---------- evaluation ----------
 const INK: Color32 = Color32::from_gray(225);
 const LINE: Color32 = Color32::from_gray(62);
-/// Rot, Grün, Blau als Datenreihen
+/// Red, green and blue as data series
 const CH: [Color32; 3] = [Color32::from_rgb(240, 90, 80), Color32::from_rgb(90, 200, 100), Color32::from_rgb(100, 150, 255)];
 const ORANGE: Color32 = Color32::from_rgb(230, 130, 50);
 fn font(s: f32) -> egui::FontId {
@@ -2525,7 +2544,7 @@ type Ticks = Vec<(f64, String)>;
 fn ticks(a: i32, b: i32, step: usize) -> Ticks {
     (a..=b).step_by(step).map(|v| (f64::from(v), v.to_string())).collect()
 }
-/// Rahmen eines Diagramms: Titel, Achsen, Hilfslinien. `map` bildet Werte auf den Bildschirm ab.
+/// Frame of a diagram: title, axes, grid lines. `map` maps values to the screen.
 struct Axes {
     p: egui::Painter,
     resp: egui::Response,
@@ -2562,7 +2581,7 @@ impl Axes {
         let f = |t: f64, r: (f64, f64)| ((t - r.0) / (r.1 - r.0)) as f32;
         egui::pos2(self.r.left() + f(u, self.x) * self.r.width(), self.r.bottom() - f(v, self.y) * self.r.height())
     }
-    /// Säule von 0 bis `v`
+    /// Bar from 0 to `v`
     fn bar(&self, x: f64, w: f64, v: f64, col: Color32) {
         self.p.rect_filled(egui::Rect::from_two_pos(self.map(x - w / 2.0, 0.0), self.map(x + w / 2.0, v.clamp(self.y.0, self.y.1))), 2.0, col);
     }
@@ -2570,7 +2589,7 @@ impl Axes {
         let h = self.resp.hover_pos()?;
         (0..pts.len()).min_by(|&a, &b| pts[a].distance(h).total_cmp(&pts[b].distance(h))).filter(|&n| pts[n].distance(h) < 16.0)
     }
-    /// Säule unter dem Mauszeiger bei Einheitsbreite
+    /// Bar under the mouse pointer at unit width
     fn column(&self) -> Option<usize> {
         let h = self.resp.hover_pos().filter(|h| self.r.contains(*h))?;
         Some((self.x.0 + f64::from((h.x - self.r.left()) / self.r.width()) * (self.x.1 - self.x.0)) as usize)
@@ -2587,8 +2606,8 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
     let rgb = |l: core::V3| { let v = core::lab_rgb(l).map(|v| (core::encode(v) * 255.0) as u8); Color32::from_rgb(v[0], v[1], v[2]) };
     let id = |n: usize| c.fields[n].0.split(' ').next().unwrap_or_default().to_string();
     let name = if c.serial == chart::PASSPORT { c.chart_name.clone() } else { label(c.serial) };
-    ui.label(RichText::new(format!("{}   ·   {name}   ·   ΔE Mittel {}   ·   schlechtestes Feld {}   ·   Kreuzprüfung {}", chart::photo_name(shot), de(c.mean(), 2), de(c.max(), 2), de(c.loo, 2))).size(13.0));
-    note(ui, "Innen Sollfarbe, außen Foto nach Korrektur, Zahl = ΔE. Blau umrandet: Feld für die Pipette");
+    ui.label(RichText::new(format!("{}   ·   {name}   ·   ΔE mean {}   ·   worst patch {}   ·   cross-check {}", chart::photo_name(shot), num(c.mean(), 2), num(c.max(), 2), num(c.loo, 2))).size(13.0));
+    note(ui, "Inside: target color, outside: photo after correction, number = ΔE. Blue outline: patch for the eyedropper");
     let full = ui.available_width();
     let mut hover: Option<usize> = None;
     // ---- Chart ----
@@ -2600,7 +2619,7 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
     let pass = c.serial == chart::PASSPORT;
     let pos = chart::positions();
     for (n, (_, soll, _)) in c.fields.iter().enumerate() {
-        // Mitte und halbe Kante der Messfläche in Bildpunkten
+        // center and half edge of the measured area in pixels
         let (m, half) = if pass { (egui::vec2((n % 6) as f32 * 145.0 + 72.5, (n / 6) as f32 * 145.0 + 72.5), 32.0) } else { (egui::vec2(pos[n][0] as f32 / 2.0, pos[n][1] as f32 / 2.0), 20.5) };
         let q = egui::Rect::from_center_size(r.min + m * k, egui::Vec2::splat(half * 2.0 * k));
         let field = q.expand(half * k);
@@ -2613,16 +2632,16 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         if best == Some(n) {
             p.rect_stroke(field, 3.0, egui::Stroke::new(3.0_f32, ACCENT), egui::StrokeKind::Outside);
         }
-        let t = if c.ok[n] { de(c.de[n], 1) } else { "zu hell".into() };
+        let t = if c.ok[n] { num(c.de[n], 1) } else { "too bright".into() };
         p.text(q.center(), egui::Align2::CENTER_CENTER, t, font((half * k * 0.9).clamp(9.0, 15.0)), edge);
     }
     ui.add_space(12.0);
     let w = (full - 28.0) / 2.0;
-    // ---- Farbort und Helligkeit ----
+    // ---- color position and lightness ----
     ui.horizontal_top(|ui| {
-        let a = Axes::new(ui, w, "Farbort a (waagrecht) / b: Ring Soll, Punkt Foto", (-60.0, 80.0, ticks(-60, 80, 20)), (-60.0, 80.0, ticks(-60, 80, 20)), true);
+        let a = Axes::new(ui, w, "Color position a (horizontal) / b: ring target, dot photo", (-60.0, 80.0, ticks(-60, 80, 20)), (-60.0, 80.0, ticks(-60, 80, 20)), true);
         ui.add_space(8.0);
-        let b = Axes::new(ui, w, "Helligkeit L: Soll (waagrecht) / Foto", (0.0, 100.0, ticks(0, 100, 20)), (0.0, 100.0, ticks(0, 100, 20)), true);
+        let b = Axes::new(ui, w, "Lightness L: target (horizontal) / photo", (0.0, 100.0, ticks(0, 100, 20)), (0.0, 100.0, ticks(0, 100, 20)), true);
         let ab: Vec<_> = c.fields.iter().map(|f| a.map(f.2[1], f.2[2])).collect();
         let ll: Vec<_> = c.fields.iter().map(|f| b.map(f.1[0], f.2[0])).collect();
         hover = hover.or(a.near(&ab)).or(b.near(&ll));
@@ -2634,7 +2653,7 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
             a.p.circle_stroke(q, 6.0, egui::Stroke::new(1.5_f32, INK));
             a.p.circle(ab[n], 4.0, rgb(*soll), egui::Stroke::new(1.0_f32, Color32::BLACK));
             b.p.circle(ll[n], if on { 7.0 } else { 5.0 }, rgb(*soll), egui::Stroke::new(1.5_f32, INK));
-            // bunte Felder im a/b-Bild, Graufelder im Helligkeitsbild beschriften, sonst wird es zu eng
+            // label colored patches in the a/b plot and gray patches in the lightness plot, otherwise it gets too crowded
             let col = if on { ACCENT } else { DIM };
             if on || n < 18 {
                 a.p.text(q + egui::vec2(8.0, -7.0), egui::Align2::LEFT_CENTER, id(n), font(10.5), col);
@@ -2645,10 +2664,10 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         }
     });
     ui.add_space(12.0);
-    // ---- Abweichungen ----
+    // ---- deviations ----
     ui.horizontal_top(|ui| {
         let top = c.max().ceil().max(3.0);
-        let a = Axes::new(ui, w, "Abweichung ΔE je Feld (unter 1 kaum sichtbar)", (0.0, 24.0, (0..24).map(|n| (n as f64 + 0.5, if w > 420.0 || n % 2 == 0 { id(n) } else { String::new() })).collect()), (0.0, top, ticks(0, top as i32, (top as usize / 6).max(1))), false);
+        let a = Axes::new(ui, w, "Deviation ΔE per patch (below 1 barely visible)", (0.0, 24.0, (0..24).map(|n| (n as f64 + 0.5, if w > 420.0 || n % 2 == 0 { id(n) } else { String::new() })).collect()), (0.0, top, ticks(0, top as i32, (top as usize / 6).max(1))), false);
         hover = hover.or(a.column().filter(|n| *n < c.fields.len()));
         for n in 0..c.fields.len().min(24) {
             a.bar(n as f64 + 0.5, 0.7, c.de[n], if hover == Some(n) { INK } else if c.ok[n] { ACCENT } else { DIM });
@@ -2656,27 +2675,27 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         ui.add_space(8.0);
         let d: Vec<(f64, f64)> = c.fields.iter().skip(18).map(|f| (f.2[1] - f.1[1], f.2[2] - f.1[2])).collect();
         let m = d.iter().fold(1.0f64, |m, v| m.max(v.0.abs()).max(v.1.abs())).ceil();
-        let b = Axes::new(ui, w, "Farbstich der Graufelder nach der Korrektur", (0.0, 6.0, (0..6).map(|n| (n as f64 + 0.5, id(18 + n))).collect()), (-m, m * 1.35, ticks(-m as i32, m as i32, (m as usize / 3).max(1))), false);
+        let b = Axes::new(ui, w, "Color cast of the gray patches after correction", (0.0, 6.0, (0..6).map(|n| (n as f64 + 0.5, id(18 + n))).collect()), (-m, m * 1.35, ticks(-m as i32, m as i32, (m as usize / 3).max(1))), false);
         b.p.hline(b.r.x_range(), b.map(0.0, 0.0).y, egui::Stroke::new(1.0_f32, DIM));
         for (n, v) in d.iter().enumerate() {
             b.bar(n as f64 + 0.32, 0.3, v.0, ACCENT);
             b.bar(n as f64 + 0.68, 0.3, v.1, ORANGE);
         }
-        b.legend(&[(ACCENT, "Δa, + rötlich".into()), (ORANGE, "Δb, + gelblich".into())]);
+        b.legend(&[(ACCENT, "Δa, + reddish".into()), (ORANGE, "Δb, + yellowish".into())]);
         hover = hover.or(b.column().filter(|n| *n < d.len()).map(|n| n + 18));
     });
     ui.add_space(12.0);
-    // ---- Matrixfit ----
+    // ---- matrix fit ----
     let soll: Vec<core::V3> = c.fields.iter().map(|f| core::lab_rgb(f.1)).collect();
     let after: Vec<core::V3> = c.fields.iter().map(|f| core::lab_rgb(f.2)).collect();
     if let Some(back) = core::inv(&c.matrix) {
-        // Kamerawerte nur auf Neutral gebracht, Helligkeit an den Graufeldern angeglichen
+        // camera values only neutralized, brightness matched at the gray patches
         let cam: Vec<core::V3> = after.iter().map(|v| { let q = core::mv(&back, *v); std::array::from_fn(|i| q[i] / c.neutral[i]) }).collect();
         let g = |v: &[core::V3]| (18..v.len()).filter(|&i| c.ok[i]).map(|i| v[i][1]).sum::<f64>();
         let f = g(&soll) / g(&cam);
         let before: Vec<core::V3> = cam.iter().map(|v| v.map(|x| x * f)).collect();
         ui.horizontal_top(|ui| {
-            for (title, v) in [("Fit vor der Farbmatrix: Soll (waagrecht) / Kamera", &before), ("Fit nach der Farbmatrix: Soll (waagrecht) / Foto", &after)] {
+            for (title, v) in [("Fit before the color matrix: target (horizontal) / camera", &before), ("Fit after the color matrix: target (horizontal) / photo", &after)] {
                 let t: Ticks = [(0.01, "0,01"), (0.03, "0,03"), (0.1, "0,1"), (0.3, "0,3"), (1.0, "1")].into_iter().map(|(v, l): (f64, &str)| (v.log10(), l.into())).collect();
                 let a = Axes::new(ui, w, title, (-2.1, 0.1, t.clone()), (-2.1, 0.1, t), true);
                 a.p.line_segment([a.map(-2.1, -2.1), a.map(0.1, 0.1)], egui::Stroke::new(1.0_f32, DIM));
@@ -2685,7 +2704,7 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
                     let ok: Vec<usize> = (0..v.len()).filter(|&n| c.ok[n]).collect();
                     let mean = ok.iter().map(|&n| soll[n][k]).sum::<f64>() / ok.len().max(1) as f64;
                     let (e, t) = ok.iter().fold((0.0, 0.0), |(e, t), &n| (e + (v[n][k] - soll[n][k]).powi(2), t + (soll[n][k] - mean).powi(2)));
-                    l.push((CH[k], format!("{} R² {}", ["R", "G", "B"][k], de(1.0 - e / t, 4))));
+                    l.push((CH[k], format!("{} R² {}", ["R", "G", "B"][k], num(1.0 - e / t, 4))));
                     let pts: Vec<_> = (0..v.len()).map(|n| a.map(soll[n][k].max(0.008).log10(), v[n][k].max(0.008).log10())).collect();
                     hover = hover.or(a.near(&pts));
                     for (n, q) in pts.iter().enumerate() {
@@ -2698,11 +2717,11 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         });
         ui.add_space(12.0);
     }
-    // ---- Licht und Belichtung ----
+    // ---- light and exposure ----
     ui.horizontal_top(|ui| {
         let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 240.0), egui::Sense::hover());
         let p = ui.painter_at(r.intersect(ui.clip_rect()));
-        p.text(r.min, egui::Align2::LEFT_TOP, c.light.map_or("Beleuchtung: hier nicht messbar".into(), |l| format!("Licht am Chart, {:.0} % Unterschied (ausgeglichen)", l * 100.0)), font(13.0), INK);
+        p.text(r.min, egui::Align2::LEFT_TOP, c.light.map_or("Illumination: not measurable here".into(), |l| format!("Light on the chart, {:.0} % difference (evened out)", l * 100.0)), font(13.0), INK);
         if c.map.len() == 24 {
             let (lo, hi) = c.map.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
             let (cw, ch) = ((r.width() - 20.0) / 6.0, (r.height() - 30.0) / 4.0);
@@ -2720,7 +2739,7 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         ui.add_space(8.0);
         let peak = |v: &core::V3| v.iter().fold(0.0f64, |a, b| a.max(*b));
         if let Some((n, v)) = c.raw.iter().enumerate().max_by(|a, b| peak(a.1).total_cmp(&peak(b.1))) {
-            let a = Axes::new(ui, w, &format!("Belichtung RAW, Feld {}: {}", id(n), if peak(v) < 0.97 { format!("Reserve {} Blenden", de((0.97 / peak(v)).log2(), 1)) } else { "überbelichtet".into() }), (0.0, 3.0, (0..3).map(|k| (k as f64 + 0.5, ["Rot", "Grün", "Blau"][k].into())).collect()), (0.0, 100.0, ticks(0, 100, 20)), false);
+            let a = Axes::new(ui, w, &format!("RAW exposure, patch {}: {}", id(n), if peak(v) < 0.97 { format!("{} stops headroom", num((0.97 / peak(v)).log2(), 1)) } else { "overexposed".into() }), (0.0, 3.0, (0..3).map(|k| (k as f64 + 0.5, ["Red", "Green", "Blue"][k].into())).collect()), (0.0, 100.0, ticks(0, 100, 20)), false);
             for k in 0..3 {
                 a.bar(k as f64 + 0.5, 0.5, v[k] * 100.0, CH[k]);
                 a.p.text(a.map(k as f64 + 0.5, v[k] * 100.0) - egui::vec2(0.0, 3.0), egui::Align2::CENTER_BOTTOM, format!("{:.0} %", v[k] * 100.0), font(11.0), INK);
@@ -2731,15 +2750,15 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
     if let Some(n) = hover {
         let (name, s, m) = &c.fields[n];
         egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::new("fit_tip"), egui::PopupAnchor::Pointer).show(|ui| {
-            ui.strong(chart::nice(name));
-            ui.label(format!("Soll  L {}  a {}  b {}", de(s[0], 1), de(s[1], 1), de(s[2], 1)));
-            ui.label(format!("Foto  L {}  a {}  b {}", de(m[0], 1), de(m[1], 1), de(m[2], 1)));
-            ui.label(format!("ΔE {}", de(c.de[n], 2)));
+            ui.strong((name).to_string());
+            ui.label(format!("Target  L {}  a {}  b {}", num(s[0], 1), num(s[1], 1), num(s[2], 1)));
+            ui.label(format!("Photo  L {}  a {}  b {}", num(m[0], 1), num(m[1], 1), num(m[2], 1)));
+            ui.label(format!("ΔE {}", num(c.de[n], 2)));
         });
     }
 }
 
-// ---------- Bausteine ----------
+// ---------- building blocks ----------
 const CARD: Color32 = Color32::from_gray(42);
 const DIM: Color32 = Color32::from_gray(160);
 fn card<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
@@ -2748,28 +2767,28 @@ fn card<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
         f(ui)
     }).inner
 }
-/// Nebentext
+/// Secondary text
 fn note(ui: &mut Ui, t: impl Into<String>) -> egui::Response {
     ui.label(RichText::new(t).size(12.0).color(DIM))
 }
-/// Hauptaktion einer Ansicht
+/// Main action of a view
 fn primary(ui: &mut Ui, on: bool, t: &str) -> bool {
     let b = egui::Button::new(RichText::new(t).size(15.0).strong().color(if on { Color32::from_gray(16) } else { DIM })).fill(if on { ACCENT } else { Color32::from_gray(56) });
     ui.add_enabled_ui(on, |ui| ui.add_sized([ui.available_width(), 36.0], b)).inner.clicked()
 }
-/// Zahl mit Dezimalkomma
-fn de(v: f64, n: usize) -> String {
-    format!("{v:.n$}").replace('.', ",")
+/// Number with a fixed number of decimals
+fn num(v: f64, n: usize) -> String {
+    format!("{v:.n$}")
 }
 fn signed(v: f64) -> String {
-    format!("{:+.1}", (v - 1.0) * 100.0).replace("+0.0", "0.0").replace("-0.0", "0.0").replace('.', ",").replace('-', "−")
+    format!("{:+.1}", (v - 1.0) * 100.0).replace("+0.0", "0.0").replace("-0.0", "0.0").replace('-', "−")
 }
 const UV: egui::Rect = egui::Rect { min: egui::pos2(0.0, 0.0), max: egui::pos2(1.0, 1.0) };
-/// Größtes mittiges Rechteck mit dem Seitenverhältnis von `size`
+/// Largest centered rectangle with the aspect ratio of `size`
 fn fitted(size: egui::Vec2, r: egui::Rect) -> egui::Rect {
     egui::Rect::from_center_size(r.center(), size * (r.width() / size.x).min(r.height() / size.y).max(0.0))
 }
-/// Uhrzeit der Kamera
+/// Camera time
 fn clock(t: Option<i64>) -> String {
     t.map_or("–".into(), |t| format!("{:02}:{:02}:{:02}", t.rem_euclid(86400) / 3600, t.rem_euclid(3600) / 60, t.rem_euclid(60)))
 }
@@ -2777,10 +2796,10 @@ fn pause(s: i64) -> String {
     match s / 60 {
         m if m < 60 => format!("{m} min"),
         m if m < 1440 => format!("{} h {:02}", m / 60, m % 60),
-        m => format!("{} Tage", (m + 720) / 1440),
+        m => format!("{} days", (m + 720) / 1440),
     }
 }
-/// Ungefähre Farbe des Lichts, nur zur Anzeige
+/// Approximate color of the light, for display only
 fn light_color(k: f64) -> Color32 {
     let t = k.clamp(1500.0, 15000.0) / 100.0;
     let c = |v: f64| v.clamp(0.0, 255.0) as u8;
@@ -2789,14 +2808,14 @@ fn light_color(k: f64) -> Color32 {
     let b = if t >= 66.0 { 255.0 } else if t <= 19.0 { 0.0 } else { 138.52 * (t - 10.0).ln() - 305.04 };
     Color32::from_rgb(c(r), c(g), c(b))
 }
-/// Fenstersymbol: vier Farbfelder
+/// Window icon: four color patches
 fn icon() -> egui::IconData {
-    let im = image::load_from_memory(include_bytes!("../assets/farbtreu.png")).expect("eingebautes Symbol").to_rgba8();
+    let im = image::load_from_memory(include_bytes!("../assets/farbtreu.png")).expect("embedded icon").to_rgba8();
     egui::IconData { width: im.width(), height: im.height(), rgba: im.into_raw() }
 }
 
-// ---------- Hilfe ----------
-/// Kleiner Infoknopf mit Erklärung zum Aufklappen.
+// ---------- help ----------
+/// Small info button with an explanation to open.
 fn info(ui: &mut Ui, title: &str, text: &str) {
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = egui::vec2(7.0, 2.0);
@@ -2814,35 +2833,40 @@ fn head(ui: &mut Ui, title: &str, text: &str) {
     });
 }
 const SHOOT: [(&str, &str); 5] = [
-    ("Druck auskühlen lassen", "Einige Minuten warten und die Farbfelder nicht berühren."),
-    ("Neutralgrau danebenlegen", "Eine Graukarte oder Weißabgleichkarte, direkt neben das Chart, nicht darauf."),
-    ("Gleichmäßiges Tageslicht", "Am Fenster ohne direkte Sonne, Raumlicht aus. Beide im selben Licht, ohne Schatten und Spiegelung."),
-    ("Als RAW aufnehmen", "Senkrecht von oben. Das Chart füllt etwa die halbe Bildbreite, alle Eckmarker sind sichtbar."),
-    ("Knapp belichten", "Weder das weiße Feld noch das Neutralgrau darf ausfressen."),
+    ("Let the print cool down", "Wait a few minutes and do not touch the patches."),
+    ("Place a neutral gray reference next to it", "A gray card or white balance card, right next to the chart, not on top of it."),
+    ("Even daylight", "At a window without direct sun, room lights off. Both in the same light, without shadows or reflections."),
+    ("Shoot RAW", "Straight from above. The chart fills about half the width of the frame, all corner markers are visible."),
+    ("Expose carefully", "Neither the white patch nor the neutral gray reference may clip."),
 ];
-const HELP_LIST: &str = "Jeder Druck hat eine eigene Nummer. Sie steht auf dem Chart und steckt in den Markern. Dadurch findet Farbtreu auf jedem Foto die passende Eichung.\n\nFür normale Fotos genügt ein geeichtes Chart.";
-const HELP_SYNC: &str = "Farbtreu sichert deine Bibliothek im gewählten Ordner, am besten in der Cloud: Charts mit Eichung, Eichfotos, Kameraprofile und die Einstellungen dieses Rechners. Das geschieht beim Start, nach jeder Eichung und nach jedem Übertragen. Deine übrigen Fotos sind nicht dabei.\n\nAuf einem weiteren Rechner denselben Ordner wählen: Farbtreu holt dort Charts, Eichfotos und Kameraprofile. Unterscheiden sich zwei Fassungen, gilt die neuere. In der Sicherung wird nichts gelöscht.\n\n„Verschieben …“ zieht den Ordner samt Inhalt um. Hast du ihn selbst verschoben, sucht Farbtreu ihn in der Nähe und schlägt den Fund vor.";
-const HELP_PRINT: &str = "1. ICC-Profil für Drucker und Papier wählen. Es kommt vom Drucker- oder Papierhersteller.\n2. Unter „Farbstich ausgleichen nach“ ein geeichtes Chart wählen. Dessen gemessener Farbstich wird vorab herausgerechnet. Beim ersten Druck „ohne Ausgleich“.\n3. Drucken, in Originalgröße und ohne Farbverbesserung im Treiber.\n\nDas Chart erscheint danach automatisch in der Liste.";
-const HELP_REF: &str = "Das Neutralgrau ist der Maßstab: eine Fläche, die alle Farben des Lichts gleich stark zurückwirft. Alle Charts werden daran gemessen, nicht aneinander. Deshalb darf ein Chart selbst einen Farbstich haben, solange er bekannt ist.\n\nEine mit demselben Drucker gedruckte Graukarte eignet sich nicht, sie kann denselben Farbstich haben. Ersatzweise geht mehrfach gefaltetes, weißes Gewindedichtband.";
-const HELP_CAL: &str = "Farbtreu vergleicht jedes Graufeld mit der angeklickten Fläche und speichert die Abweichung. Sie wird künftig bei jedem Foto herausgerechnet, das Neutralgrau brauchst du dann nicht mehr.\n\nLiegt ein ColorChecker Passport neben dem Chart, werden stattdessen alle 24 Felder gemessen.";
+const HELP_LIST: &str = "Every print has its own number. It is printed on the chart and encoded in the markers. That is how Farbtreu finds the right calibration in every photo.\n\nFor normal use, one calibrated chart is enough.";
+const HELP_SYNC: &str = "Farbtreu backs up your library to the chosen folder, ideally in the cloud: charts with their calibration, calibration photos, camera profiles and the settings of this computer. This happens at start-up, after every calibration and after every transfer. Your other photos are not included.\n\nChoose the same folder on another computer and Farbtreu fetches charts, calibration photos and camera profiles from there. If two versions differ, the newer one wins. Nothing is deleted in the backup.\n\n“Move …” moves the folder with everything in it. If you moved it yourself, Farbtreu looks for it nearby and suggests what it finds.";
+const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.";
+const HELP_REF: &str = "The neutral gray reference is the yardstick: a surface that reflects all colors of light equally. Every chart is measured against it, not against another chart. That is why a chart may have a color cast of its own, as long as it is known.\n\nA gray card from the same printer is not suitable, it may have the same color cast. White PTFE thread seal tape, folded several times, works as a substitute.";
+const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nIf a ColorChecker Passport lies next to the chart, all 24 patches are measured instead.";
 const FIELDS: [(&str, &str); 6] = [
-    ("Reihe A und B", "Farben aus dem Alltag: Haut, Himmel, Laub, Blüten, dazu kräftige Mischfarben. Sie zeigen, wie die Kamera typische Motive wiedergibt."),
-    ("Reihe C", "Die Grundfarben Blau, Grün, Rot und ihre Gegenfarben Gelb, Magenta, Cyan. An diesen kräftigen Farben zeigen sich Fehler der Kamera besonders deutlich."),
-    ("Reihe D", "Sechs Graustufen von Weiß bis Schwarz für Neutralpunkt, Helligkeit und Belichtung."),
-    ("Kreativtafel im Passport", "Leicht getönte Graufelder: Ein Pipettenklick darauf macht das Bild gezielt wärmer oder kühler. Dazu bunte Felder und sehr helle und sehr dunkle Stufen zur Sichtkontrolle. Farbtreu wertet sie nicht aus."),
-    ("Weißabgleichtafel", "Große neutrale Fläche für den Weißabgleich in der Kamera oder mit der Pipette."),
-    ("Graukarte 18 %", "Nur im Passport Photo 2. Zum Einmessen der Belichtung, ebenfalls neutral."),
+    ("Rows A and B", "Everyday colors: skin, sky, foliage, blossoms, plus strong mixed colors. They show how the camera renders typical subjects."),
+    ("Row C", "The primaries blue, green, red and their opposites yellow, magenta, cyan. Camera errors show most clearly in these strong colors."),
+    ("Row D", "Six gray steps from white to black for neutral point, lightness and exposure."),
+    ("Creative target in the Passport", "Slightly tinted gray patches: clicking one with the eyedropper makes the image deliberately warmer or cooler. Plus colorful patches and very light and very dark steps for visual checks. Farbtreu does not evaluate them."),
+    ("White balance target", "Large neutral area for white balance in the camera or with the eyedropper."),
+    ("18 % gray card", "Only in the Passport Photo 2. For setting the exposure, also neutral."),
 ];
-const HELP_PICK: &str = "Nur nötig, wenn du den Weißabgleich selbst mit der Pipette setzt. Das Feld hat einen bekannten kleinen Farbstich, diese Änderung gleicht ihn aus. Übernimmst du die Werte von Farbtreu, ist nichts zu tun.";
-const HELP_CHECK: &str = "Blau umrandet ist das Feld mit dem kleinsten Farbstich. Darauf klickst du in anderen Programmen mit der Weißabgleich-Pipette. Weiß 95 und Grau 20 scheiden aus, sie sind zu hell und zu dunkel.\n\nR und B zeigen, wie weit Rot und Blau vom Neutralgrau abweichen. Ein Foto misst das auf etwa 1 % genau.\n\nFarbtreu selbst verwendet alle Graufelder mit ihren gemessenen Werten. Ein Nachdruck ist dafür nicht nötig.";
-const HELP_SCENES: &str = "Jeder farbige Balken ist eine Szene: Fotos im selben Licht. Ein weiteres Chartfoto beginnt automatisch eine neue, eine lange Pause auch. Das erste Chart gilt auch für die Fotos davor. Nummern in Klammern haben noch kein Chart.\n\nTrenner setzen: auf den Balken oder in eine Pause klicken. Rechts davon entsteht eine neue Szene.\nTrenner verschieben: Griff seitlich ziehen.\nTrenner entfernen: Griff nach oben ziehen.\n\nSzene ohne Chart, aber dasselbe Licht wie nebenan? Szene anklicken und rechts deren Chart übernehmen.\n\nTasten: 1 bis 9 Szene, 0 ohne Korrektur, A alles automatisch, X Trenner vor dem markierten Foto, Pfeile blättern, Umschalt+Pfeile erweitern, Strg+Z rückgängig.";
-const HELP_LIGHT: &str = "Oben das Chartfoto der Szene, darunter die Werte im Vergleich.\n\nKamera-WB ist der Weißabgleich, den die Kamera gewählt hat. Stand er auf Automatik, zeigt ein großer Sprung anderes Licht. Kleine Unterschiede sind normal, die Automatik schwankt je nach Motiv.\n\nLichtwert ist die Helligkeit aus Blende, Zeit und ISO. Ein Schritt ist eine Blende.";
-const HELP_FIT: &str = "Jedes Foto bekommt die Korrektur des letzten Chartfotos davor. Nach einer längeren Pause beginnt eine neue Szene, dafür ist ein neues Chartfoto nötig. Das Chart lässt sich auch von Hand wählen.\n\nΔE ist der Farbabstand zwischen Soll und Foto nach der Korrektur: unter 1 kaum sichtbar, ab 3 deutlich. Die Kreuzprüfung misst Felder, die nicht mitgerechnet wurden.";
-const HELP_STEPS: &str = "Diese Schritte sind alles, was Farbtreu festlegt. Der Zuschnitt bleibt unberührt, das RAW wird nie geändert.\n\nDer Feinschliff ist Geschmack, keine Korrektur: Er zieht je Foto die hellsten Stellen auf Weiß und die dunkelsten auf Schwarz, dazu Kontrast und Schärfe. Die Vorschau zeigt ihn angenähert.\n\nDie Werte sind Vorschläge: Weißabgleich, Profil und Objektivkorrektur stehen nach dem Import in den Reglern, wirken sofort, auch beim Export, und lassen sich dort ändern.\n\nGespeichert wird in einer XMP-Datei neben dem RAW und in einem Kameraprofil. Beides zeigt „Dateiinhalt anzeigen“.";
-const HELP_MOVE: &str = "1. Fotos übertragen.\n2. Raw-Programm neu starten, damit es das Kameraprofil kennt.\n3. Im Importdialog die Entwicklungseinstellungen auf „Ohne“ stellen, sonst überschreibt die Vorgabe alle Werte. Dann importieren.\n\nSchon importiert? Fotos auswählen und „Metadaten aus Dateien lesen“.\n\nRAW und XMP müssen zusammenbleiben.";
+const HELP_PICK: &str = "Only needed if you set the white balance yourself with the eyedropper. The patch has a small, known color cast, and this change compensates it. If you use the values from Farbtreu, there is nothing to do.";
+const HELP_CHECK: &str = "The blue outline marks the patch with the smallest color cast. Click it with the white balance eyedropper in other programs. White 95 and gray 20 are ruled out, they are too bright and too dark.\n\nR and B show how far red and blue deviate from the neutral gray reference. One photo measures this to about 1 %.\n\nFarbtreu itself uses all gray patches with their measured values. No reprint is needed for that.";
+const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same light. Another chart photo automatically starts a new one, and so does a long pause. The first chart also applies to the photos before it. Numbers in parentheses have no chart yet.\n\nPlace a divider: click the bar or a pause. A new scene starts to its right.\nMove a divider: drag the handle sideways.\nRemove a divider: drag the handle up.\n\nA scene without a chart, but the same light as next door? Click the scene and take over the chart on the right.\n\nKeys: 1 to 9 scene, 0 no correction, A all automatic, X divider before the selected photo, arrows to browse, Shift+arrows to extend, Ctrl+Z undo.";
+const HELP_LIGHT: &str = "The chart photo of the scene at the top, the values side by side below.\n\nCamera WB is the white balance the camera chose. If it was set to auto, a big jump means different light. Small differences are normal, auto white balance varies with the subject.\n\nLight value is the brightness from aperture, shutter speed and ISO. One step is one stop.";
+const HELP_FIT: &str = "Every photo gets the correction of the last chart photo before it. After a longer pause a new scene begins, which needs a new chart photo. You can also choose the chart by hand.\n\nΔE is the color distance between target and photo after correction: below 1 barely visible, from 3 clearly visible. The cross-check measures patches that were left out of the calculation.";
+const HELP_STEPS: &str = "These steps are everything Farbtreu sets. Cropping is not touched, the RAW file is never changed.\n\nFinishing is a matter of taste, not a correction: per photo it pulls the brightest areas to white and the darkest to black, plus contrast and sharpness. The preview shows an approximation.\n\nThe values are suggestions: after import, white balance, profile and lens correction are set on the sliders, take effect immediately, also on export, and can be changed there.\n\nThey are stored in an XMP file next to the RAW file and in a camera profile. “Show file contents” displays both.";
+const HELP_MOVE: &str = "1. Transfer the photos.\n2. Restart your raw editor so that it knows the camera profile.\n3. In the import dialog, set the develop settings to “None”, otherwise the preset overwrites all values. Then import.\n\nAlready imported? Select the photos and choose “Read Metadata from Files”.\n\nRAW and XMP files must stay together.";
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if self.setup.is_some() {
+            self.setup_view(ctx);
+            self.self_shot(ctx);
+            return;
+        }
         self.receive();
         let drop: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !drop.is_empty() {
@@ -2856,29 +2880,29 @@ impl eframe::App for App {
                 self.folder = one;
             }
         }
-        egui::TopBottomPanel::top("kopf").show(ctx, |ui| {
+        egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Farbtreu").size(19.0).strong());
                 ui.add_space(16.0);
-                for (t, n) in [(Tab::Photos, "Fotos"), (Tab::Charts, "Charts"), (Tab::Help, "Hilfe")] {
+                for (t, n) in [(Tab::Photos, "Photos"), (Tab::Charts, "Charts"), (Tab::Help, "Help")] {
                     ui.selectable_value(&mut self.tab, t, RichText::new(n).size(15.0));
                 }
             });
             ui.add_space(4.0);
         });
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| note(ui, if self.status.is_empty() { "Bereit" } else { &self.status }));
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| note(ui, if self.status.is_empty() { "Ready" } else { &self.status }));
         match self.tab {
             Tab::Photos => {
-                egui::TopBottomPanel::top("ablauf").show(ctx, |ui| { ui.add_space(4.0); self.flow_bar(ui); ui.add_space(4.0) });
+                egui::TopBottomPanel::top("flow").show(ctx, |ui| { ui.add_space(4.0); self.flow_bar(ui); ui.add_space(4.0) });
                 if !self.correct {
                     self.assign_view(ctx);
                     self.auto_dialog(ctx);
                     self.self_shot(ctx);
                     return;
                 }
-                egui::SidePanel::left("liste").default_width(300.0).show(ctx, |ui| { ui.add_space(6.0); self.photo_list(ui) });
-                egui::SidePanel::right("korrektur").exact_width(336.0).show(ctx, |ui| self.side(ui));
+                egui::SidePanel::left("list").default_width(300.0).show(ctx, |ui| { ui.add_space(6.0); self.photo_list(ui) });
+                egui::SidePanel::right("correction").exact_width(336.0).show(ctx, |ui| self.side(ui));
                 egui::CentralPanel::default().show(ctx, |ui| self.preview(ui));
             }
             Tab::Charts => {
@@ -2886,16 +2910,16 @@ impl eframe::App for App {
                 egui::CentralPanel::default().show(ctx, |ui| self.workshop(ui));
             }
             Tab::Help => {
-                egui::SidePanel::left("kapitel").exact_width(250.0).show(ctx, |ui| {
+                egui::SidePanel::left("chapters").exact_width(250.0).show(ctx, |ui| {
                     ui.add_space(8.0);
-                    ui.heading("Anleitung");
+                    ui.heading("Guide");
                     ui.add_space(6.0);
                     for (i, (t, _)) in guide::GUIDE.iter().enumerate() {
                         if ui.selectable_label(false, *t).clicked() {
                             self.jump = Some(i);
                         }
                     }
-                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| { ui.add_space(8.0); note(ui, concat!("Farbtreu ", env!("CARGO_PKG_VERSION"))) });
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| { ui.add_space(8.0); if ui.link(concat!("About Farbtreu ", env!("CARGO_PKG_VERSION"))).clicked() { self.jump = Some(guide::GUIDE.len() - 1); } });
                 });
                 egui::CentralPanel::default().show(ctx, |ui| self.help(ui));
             }
@@ -2916,9 +2940,80 @@ impl eframe::App for App {
     }
 }
 impl App {
+    /// First start: where the library lives, and optionally a backup folder.
+    fn setup_view(&mut self, ctx: &egui::Context) {
+        let Some(s) = &mut self.setup else { return };
+        let mut go = false;
+        let pick = |d: &Path| {
+            let near = d.ancestors().find(|p| p.is_dir());
+            near.map_or_else(rfd::FileDialog::new, |n| rfd::FileDialog::new().set_directory(n)).pick_folder()
+        };
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space((ui.available_height() * 0.5 - 210.0).max(12.0));
+            let side = ((ui.available_width() - 560.0) / 2.0).max(0.0);
+            ui.horizontal(|ui| { ui.add_space(side); ui.vertical(|ui| {
+                ui.set_max_width(560.0);
+                ui.label(RichText::new("Welcome to Farbtreu").size(24.0).strong());
+                ui.add_space(6.0);
+                ui.add(egui::Label::new("Where should Farbtreu keep its library? It holds your charts, calibrations, calibration photos and settings. Your own photos stay where they are.").wrap());
+                ui.add_space(14.0);
+                card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Library folder").strong());
+                    ui.add(egui::Label::new(s.library.display().to_string()).wrap());
+                    if s.library.join("charts").is_dir() {
+                        note(ui, "There is already a library here, it will be used.");
+                    }
+                    if ui.button("Choose folder …").clicked() {
+                        if let Some(p) = pick(&s.library) {
+                            s.library = chart::library_in(&p);
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Backup folder (optional)").strong());
+                    match &s.backup {
+                        Some(p) => { ui.add(egui::Label::new(p.display().to_string()).wrap()); }
+                        None => { note(ui, "For example in your cloud storage. Choose the same folder on another computer to share your charts. You can also set this up later."); }
+                    }
+                    if ui.button("Choose backup folder …").clicked() {
+                        if let Some(p) = pick(s.backup.as_deref().unwrap_or(&s.library)) {
+                            s.backup = Some(chart::shared_dir(&p));
+                        }
+                    }
+                });
+                ui.add_space(14.0);
+                go = primary(ui, true, "Get started");
+                if !s.error.is_empty() {
+                    ui.colored_label(WARN, &s.error);
+                }
+            }) });
+        });
+        if !go {
+            return;
+        }
+        if s.backup.as_ref().is_some_and(|b| b.starts_with(&s.library)) {
+            s.error = "The backup folder must not be inside the library folder.".into();
+            return;
+        }
+        if let Err(e) = chart::set_home(&s.library) {
+            s.error = format!("This folder cannot be used: {e}");
+            return;
+        }
+        let (backup, open) = (s.backup.take(), s.open.take());
+        let shot = self.shot.take();
+        *self = App::start(self.ctx.clone(), open);
+        self.shot = shot;
+        self.tab = Tab::Charts;
+        if let Some(b) = backup {
+            self.use_sync(&b);
+        }
+    }
     fn help(&mut self, ui: &mut Ui) {
         let jump = self.jump.take();
-        egui::ScrollArea::vertical().id_salt("hilfe").auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("help").auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(760.0);
             for (i, (title, lines)) in guide::GUIDE.iter().enumerate() {
                 ui.add_space(8.0);
@@ -2926,7 +3021,7 @@ impl App {
                     ui.label(RichText::new(*title).size(18.0).strong());
                     ui.add_space(4.0);
                     for l in *lines {
-                        // Nummer oder Punkt in einer eigenen Spalte, damit Folgezeilen bündig stehen
+                        // number or bullet in a column of its own, so that wrapped lines align
                         let (mark, text) = match l.split_once(". ").filter(|x| x.0.parse::<u8>().is_ok()) {
                             Some((n, t)) => (Some(n), t),
                             None => l.strip_prefix("- ").map_or((None, *l), |t| (Some("•"), t)),
@@ -2951,11 +3046,11 @@ impl App {
                     ui.scroll_to_rect_animation(h.expand(14.0), Some(egui::Align::Min), egui::style::ScrollAnimation::none());
                 }
             }
-            // Platz, damit auch das letzte Kapitel nach oben springen kann
+            // space so that the last chapter can also jump to the top
             ui.add_space(ui.clip_rect().height() * 0.5);
         });
     }
-    /// Nur für die Entwicklung: FARBTREU_SHOT=datei.png speichert ein Bild des Fensters und beendet das Programm.
+    /// Development only: FARBTREU_SHOT=file.png saves an image of the window and quits.
     fn self_shot(&mut self, ctx: &egui::Context) {
         let Some((p, n)) = &mut self.shot else { return };
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -2973,7 +3068,7 @@ impl App {
             (self.tab, self.step) = (Tab::Charts, Step::Print);
             self.set.icc = std::env::var_os("FARBTREU_ICC").map(PathBuf::from);
         }
-        // FARBTREU_SHOP=1..4: Werkstatt-Schritt zeigen, FARBTREU_SHOP_PHOTO: Foto dazu
+        // FARBTREU_SHOP=1..4: show a workshop step, FARBTREU_SHOP_PHOTO: with this photo
         if let (40, Some(k)) = (n, std::env::var("FARBTREU_SHOP").ok()) {
             (self.tab, self.step) = (Tab::Charts, match k.as_str() { "1" => Step::Print, "2" => Step::Shoot, "3" => Step::Calibrate, _ => Step::Check });
             if let Some(n) = std::env::var("FARBTREU_SHOP_CHART").ok().and_then(|v| v.parse().ok()) {
@@ -2983,14 +3078,14 @@ impl App {
                 self.shop_open(p.into());
             }
         }
-        // FARBTREU_HELP=Kapitel zeigt die Hilfe
+        // FARBTREU_HELP=chapter shows the help
         if let (40, Some(k)) = (n, std::env::var("FARBTREU_HELP").ok().and_then(|v| v.parse().ok())) {
             (self.tab, self.jump) = (Tab::Help, Some(k));
         }
         if n == 40 && !self.paths.is_empty() {
             self.cur = Some(std::env::var("FARBTREU_NR").ok().and_then(|n| n.parse().ok()).unwrap_or(0));
             self.sel = HashSet::from([self.cur.unwrap_or(0)]);
-            // FARBTREU_PHASE=2 zeigt den Schritt „Korrektur“
+            // FARBTREU_PHASE=2 shows the "Correction" step
             self.correct = std::env::var_os("FARBTREU_PHASE").is_some();
         }
         if n > 60 && !self.loading && !self.shop_busy && !self.shot_sent && self.busy() == 0 && self.script.is_empty() {
@@ -3000,7 +3095,7 @@ impl App {
     }
 }
 
-/// FARBTREU_KEYS="X;2;c:120,300;d:120,300,60,200;m:120,300": Tasten (S+ Umschalt, C+ Strg), Klick (s: mit Umschalt), Ziehen (h: ohne Loslassen), Zeigen für Prüfläufe mit FARBTREU_SHOT.
+/// FARBTREU_KEYS="X;2;c:120,300;d:120,300,60,200;m:120,300": keys (S+ Shift, C+ Ctrl), click (s: with Shift), drag (h: without releasing), hover, for test runs with FARBTREU_SHOT.
 fn script() -> std::collections::VecDeque<Vec<egui::Event>> {
     use egui::{Event, PointerButton::Primary, pos2};
     let mut out = std::collections::VecDeque::new();
@@ -3030,7 +3125,7 @@ fn script() -> std::collections::VecDeque<Vec<egui::Event>> {
     }
     out
 }
-/// Neutrales Grau als Umgebung, damit die Oberfläche das Farburteil nicht beeinflusst.
+/// Neutral gray surroundings, so that the interface does not influence color judgment.
 fn style(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
     v.panel_fill = Color32::from_gray(32);
@@ -3055,11 +3150,11 @@ fn style(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Läuft nur mit eigenem FARBTREU_HOME, damit nie die echten Eichungen berührt werden.
+    /// Runs only with its own FARBTREU_HOME, so that real calibrations are never touched.
     #[test]
     fn sync_keeps_the_newer_file_and_a_backup() {
         if std::env::var_os("FARBTREU_HOME").is_none() {
-            return println!("übersprungen: FARBTREU_HOME nicht gesetzt");
+            return println!("skipped: FARBTREU_HOME is not set");
         }
         let d = std::env::temp_dir().join(format!("farbtreu-sync-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -3077,8 +3172,8 @@ mod tests {
         assert!(std::fs::read_to_string(&p).unwrap().contains("\"b\"") && std::fs::read_to_string(p.with_extension("json.bak")).unwrap().contains("\"a\""));
         std::fs::remove_file(&there).unwrap();
         assert_eq!(chart::sync(&d).unwrap(), (0, 1));
-        assert!(chart::sync(&d.join("fehlt")).is_err());
-        // Verschieben, auch in einen Ort mit vorhandenem Ordner, und Wiederfinden nach fremdem Umzug
+        assert!(chart::sync(&d.join("missing")).is_err());
+        // move, also to a place with an existing folder, and find it again after someone else moved it
         let (old, x, y) = (chart::shared_dir(&d), d.join("x"), d.join("y"));
         std::fs::create_dir_all(x.join("Farbtreu Charts")).and_then(|()| std::fs::create_dir_all(&y)).unwrap();
         let a = chart::move_shared(&old, &x).unwrap();
@@ -3086,14 +3181,14 @@ mod tests {
         assert!(chart::move_shared(&a, &x).is_err());
         let b = chart::move_shared(&a, &y).unwrap();
         assert!(b.join("FT-0030.json").exists() && !a.exists());
-        // Sicherung: Eichfoto geht hin und kommt zurück, Einstellungen nur hin
+        // backup: the calibration photo goes there and comes back, settings only go there
         let raw = d.join("DSC_1.NEF");
         std::fs::write(&raw, b"raw").unwrap();
         chart::keep_photo(30, &raw).unwrap();
-        std::fs::write(chart::home().join("zuordnung.json"), "{}").unwrap();
+        std::fs::write(chart::home().join("scenes.json"), "{}").unwrap();
         assert_eq!(chart::sync(&b).unwrap(), (0, 1));
         let photo = chart::gauge_photo(30).unwrap();
-        assert!(b.join("Eichfotos/FT-0030 DSC_1.NEF").exists() && std::fs::read_dir(b.join("Einstellungen")).unwrap().count() == 1);
+        assert!(b.join("Calibration photos/FT-0030 DSC_1.NEF").exists() && std::fs::read_dir(b.join("Settings")).unwrap().count() == 1);
         std::fs::remove_file(&photo).unwrap();
         assert_eq!((chart::sync(&b).unwrap(), chart::gauge_photo(30)), ((1, 0), Some(photo.clone())));
         std::fs::remove_file(photo).unwrap();

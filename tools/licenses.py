@@ -1,4 +1,4 @@
-"""Schreibt DRITTLIZENZEN.txt: alle eingebauten Bibliotheken und Schriften mit ihren Lizenztexten."""
+"""Writes THIRD-PARTY-LICENSES.txt: all bundled libraries and fonts with their license texts."""
 import json, pathlib, re, subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -19,10 +19,10 @@ def main():
     for p in sorted((pk[i] for i in ids), key=lambda p: (p["name"], p["version"])):
         if p["name"] == "farbtreu":
             continue
-        rows.append(f"{p['name']} {p['version']}  |  {p['license'] or 'siehe Text'}  |  {p['repository'] or ''}")
+        rows.append(f"{p['name']} {p['version']}  |  {p['license'] or 'see text'}  |  {p['repository'] or ''}")
         d = pathlib.Path(p["manifest_path"]).parent
         found = texts(d)
-        # Arbeitsbereiche: Der Lizenztext liegt weiter oben
+        # workspaces: the license text is further up
         for up in list(d.parents)[:2]:
             if not found and "checkouts" in str(up):
                 found = texts(up)
@@ -33,13 +33,13 @@ def main():
             groups.setdefault(t, []).append(p["name"])
         if not found:
             missing.append(f"{p['name']} ({p['license']})")
-    out = ["Farbtreu enthält die folgenden Bibliotheken und Schriften anderer Urheber.", "", *rows, ""]
+    out = ["Farbtreu contains the following third-party libraries and fonts.", "", *rows, ""]
     if missing:
-        out += ["Ohne eigenen Lizenztext im Paket, es gilt die genannte Lizenz:", *(f"  {m}" for m in missing), ""]
+        out += ["No license text of their own in the package, the stated license applies:", *(f"  {m}" for m in missing), ""]
     for t, names in groups.items():
-        out += ["=" * 100, "Gilt für: " + ", ".join(sorted(set(names))), "=" * 100, t, ""]
-    (ROOT / "DRITTLIZENZEN.txt").write_text("\n".join(out), encoding="utf-8", newline="\n")
-    print(f"{len(rows)} Bibliotheken, {len(groups)} Lizenztexte, {len(missing)} ohne eigenen Text")
+        out += ["=" * 100, "Applies to: " + ", ".join(sorted(set(names))), "=" * 100, t, ""]
+    (ROOT / "THIRD-PARTY-LICENSES.txt").write_text("\n".join(out), encoding="utf-8", newline="\n")
+    print(f"{len(rows)} libraries, {len(groups)} license texts, {len(missing)} without their own text")
 
 
 main()

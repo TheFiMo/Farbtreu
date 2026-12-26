@@ -1,0 +1,159 @@
+# How it works
+
+![The chart](images/chart.png)
+
+```mermaid
+flowchart LR
+  A[RAW photo] --> B[Find markers]
+  B --> C[Measure 24 patches]
+  C --> D[Remove uneven light]
+  D --> E[Neutral point]
+  E --> F[Color matrix]
+  F --> G[Temperature and tint]
+  F --> H[Camera profile]
+  G --> I[XMP next to the photo]
+  H --> I
+```
+
+## 1. Finding the chart
+
+Each half of the chart carries four ArUco markers (dictionary 4x4_250). The marker numbers encode the serial number, eight per chart, which allows 31 different charts. Every marker contributes four corners, refined to subpixel precision by fitting straight lines to its edges.
+
+A homography $`H`$ maps chart coordinates to image coordinates:
+
+```math
+\begin{pmatrix} u \\ v \\ 1 \end{pmatrix} \sim H \begin{pmatrix} x \\ y \\ 1 \end{pmatrix}
+```
+
+$`H`$ has eight degrees of freedom and is found by least squares from up to 16 points per half. The halves are solved separately, so the chart may be folded in the middle.
+
+## 2. Measuring
+
+Farbtreu reads the linear sensor data, one RGB value per 2×2 Bayer block, and takes the median over the center of each patch. Medians ignore dust and hot pixels. Patches above 97 % of saturation are discarded.
+
+Light is rarely even across the chart. The gray background is sampled to the left and right of every patch, and a quadratic surface is fitted to it for each half:
+
+```math
+L(x,y) = a_0 + a_1 x + a_2 y + a_3 x^2 + a_4 xy + a_5 y^2, \qquad c_i = \tilde c_i \,\frac{\bar L}{L(x_i,y_i)}
+```
+
+$`\tilde c_i`$ is the raw reading of patch $`i`$, $`c_i`$ the reading in even light.
+
+## 3. Neutral point
+
+A printed gray is never quite neutral. During calibration, the chart and a neutral reference $`p`$ are in the same photo, and Farbtreu stores how far each gray patch $`k`$ is off:
+
+```math
+e_k^R = \frac{c_k^R / c_k^G}{p^R / p^G}, \qquad e_k^B = \frac{c_k^B / c_k^G}{p^B / p^G}
+```
+
+In later photos the reference is no longer needed. The calibrated patches give the camera's response to a true neutral in that light:
+
+```math
+n = \left( \frac{1}{K}\sum_k \frac{c_k^R / c_k^G}{e_k^R},\; 1,\; \frac{1}{K}\sum_k \frac{c_k^B / c_k^G}{e_k^B} \right)
+```
+
+The darkest patch is left out because stray light distorts it most. The spread between the patches is shown as the uncertainty of the neutral point.
+
+Strictly speaking, $`e_k`$ holds only for light similar to that of the calibration photo, because dyes and reference have different spectra.
+
+## 4. Color matrix
+
+The matrix $`M`$ maps camera RGB $`c_i`$ to linear target colors $`t_i`$. Without weighting, bright patches would dominate, so each patch is weighted by the inverse of its brightness:
+
+```math
+\min_M \sum_i w_i^2 \,\lVert M c_i - t_i \rVert^2, \qquad w_i = \frac{1}{\bar t_i + 0.03}
+```
+
+A color error in neutral areas is the first thing people notice. Neutral is therefore not just another data point but a hard constraint, $`M n = y\,(1,1,1)^{\mathsf T}`$. With $`A`$ the matrix of weighted camera values, a Lagrange multiplier gives a closed-form update for each row $`m_j`$ of the unconstrained solution:
+
+```math
+m_j \leftarrow m_j + \left(y - m_j^{\mathsf T} n\right)\frac{(A^{\mathsf T}A)^{-1} n}{n^{\mathsf T}(A^{\mathsf T}A)^{-1} n}
+```
+
+$`y`$ is the luminance the unconstrained matrix gives for neutral. The correction moves the matrix as little as possible, measured by the fit error itself.
+
+The matrix has no offset and only nine parameters for 24 patches. That is deliberate: it stays linear in exposure and cannot bend colors to match noise.
+
+## 5. How good is the fit?
+
+Errors are given as ΔE2000, a color difference formula weighted to human perception. Below 1 a difference is barely visible, from 3 it is obvious.
+
+A small error on the patches used for the fit proves little. The **cross-check** leaves out one patch at a time, fits the matrix to the other 23 and tests it on the missing one:
+
+```math
+\mathrm{CV} = \frac{1}{N}\sum_{i=1}^{N} \Delta E_{00}\!\left(M_{(-i)}\,c_i,\; t_i\right)
+```
+
+If the cross-check is close to the mean error, the matrix generalizes to colors it has not seen.
+
+## 6. White balance as temperature and tint
+
+The neutral point has to become two slider values. A camera's standard profile contains two color matrices, for warm and cool light, which are interpolated in reciprocal temperature:
+
+```math
+C(T) = g\,C_1 + (1-g)\,C_2, \qquad g = \frac{1/T - 1/T_2}{1/T_1 - 1/T_2}
+```
+
+The white point in XYZ is $`C(T)^{-1} n`$, but $`C`$ itself depends on the temperature being sought. Farbtreu solves this as a fixed-point iteration:
+
+```math
+T_{k+1} = \mathrm{CCT}\!\left( C(T_k)^{-1}\, n \right)
+```
+
+CCT is Robertson's method: 31 lines of constant color temperature in the CIE 1960 (u, v) diagram, interpolated between neighbors. The distance from the Planckian locus becomes the tint. The result is only used if it reproduces $`n`$ to within 1 %.
+
+## 7. Camera profile
+
+The DCP profile keeps the color matrices of the standard profile, so temperature and tint mean the same as everywhere else. Its forward matrix carries the measured correction:
+
+```math
+F = S\, P\, M\, \mathrm{diag}(n)
+```
+
+$`P`$ converts linear sRGB to XYZ at D50. $`S`$ is a diagonal matrix that scales each row so that $`F\,(1,1,1)^{\mathsf T}`$ is exactly the D50 white point.
+
+Lightroom accepts a profile only if the camera name is spelled exactly as Adobe spells it. The layout of the file seems to matter too: with the directory at the end of the file, Lightroom recorded no camera and reported "Profile missing". `dcp_layout` therefore writes it at the beginning.
+
+## 8. Compensating the printer
+
+Printer profiles are averages. From a calibrated print, Farbtreu knows the profile error of every patch, measured minus predicted: $`\varepsilon_i = \mathrm{Lab}^{\text{meas}}_i - f(d_i)`$, where $`f`$ is the ICC prediction for device color $`d`$. For the next print it searches the device color whose expected result is closest to the target:
+
+```math
+d_i^{*} = \arg\min_{d}\; \Delta L^2 + 2.25\left(\Delta a^2 + \Delta b^2\right), \qquad \Delta = f(d) + \varepsilon_i - \mathrm{Lab}^{\text{target}}_i
+```
+
+Hue counts more than lightness, because a small lightness error is harmless while a cast is not. The search tries the 26 neighbors in RGB space and halves its step from 16 down to 1. For the gray background, $`\varepsilon`$ is interpolated between the six gray patches.
+
+The print file is 1748 × 1181 pixels at 300 dpi, with edges pre-sharpened because dye-sublimation prints are soft.
+
+## 9. Scenes
+
+Each scene has an anchor photo, usually its chart photo. A new chart or a long pause starts a new scene. If the first chart comes later in the scene, it also applies to the photos before it.
+
+Farbtreu also compares the camera's own light value and auto white balance with those at the chart. Large differences produce the hint "Different light?". It is only a hint, because auto white balance also varies with the subject.
+
+## 10. Finishing (optional)
+
+Finishing is taste, not correction, and can be switched off. The exposure is raised until the 95th luminance percentile reaches a fixed level, by at most 2.5 stops and never downwards. Highlights and blacks follow from the 99.5th and 1st percentile. Everything is written as ordinary slider values.
+
+## Limits of the method
+
+- **Metamerism:** two surfaces can match in daylight and differ under LED light. One matrix cannot fix that, a chart in the same light only reduces it.
+- **Three channels:** a camera does not see like the human eye. No 3×3 matrix maps every spectrum correctly.
+- **Reference chain:** the result can never be better than the neutral reference and the color values of the chart. Validation against a genuine, manufactured chart is still pending.
+
+## Source files
+
+| File | Purpose |
+|---|---|
+| `src/main.rs` | User interface (egui), settings, workflow |
+| `src/scene.rs` | Read photos, build scenes, preview, XMP, transfer |
+| `src/core.rs` | Find and measure the chart, compute the correction, write the DCP |
+| `src/chart.rs` | Charts, print file, printing, library and backup |
+| `src/marker.rs` | Marker patterns |
+| `src/guide.rs` | Text of the help |
+
+A chart file (`charts/FT-0001.json`) contains serial number, name, printer, profile, date and the origin of the values, plus `patches` (24 entries with Lab, D50, 2°) and `gray` (the deviations $`e_k`$).
+
+Backup works in both directions for charts: the newer version wins, the older one is kept as `.bak`. Calibration photos and camera profiles are fetched if they are missing locally. Settings are only backed up. Nothing is deleted in the backup, except that "Move …" empties the old place once everything has arrived at the new one.

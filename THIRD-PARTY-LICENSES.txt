@@ -1,4 +1,4 @@
-Farbtreu enthält die folgenden Bibliotheken und Schriften anderer Urheber.
+Farbtreu contains the following third-party libraries and fonts.
 
 ab_glyph 0.2.33  |  Apache-2.0  |  https://github.com/alexheretic/ab-glyph
 ab_glyph_rasterizer 0.1.10  |  Apache-2.0  |  https://github.com/alexheretic/ab-glyph
@@ -211,7 +211,7 @@ zmij 1.0.23  |  MIT  |  https://github.com/dtolnay/zmij
 zune-core 0.5.6  |  MIT OR Apache-2.0 OR Zlib  |  https://github.com/etemesi254/zune-image
 zune-jpeg 0.5.19  |  MIT OR Apache-2.0 OR Zlib  |  https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
-Ohne eigenen Lizenztext im Paket, es gilt die genannte Lizenz:
+No license text of their own in the package, the stated license applies:
   alloc-stdlib (BSD-3-Clause)
   block2 (MIT)
   block2 (MIT)
@@ -253,7 +253,7 @@ Ohne eigenen Lizenztext im Paket, es gilt die genannte Lizenz:
   wgpu-types (MIT OR Apache-2.0)
 
 ====================================================================================================
-Gilt für: ab_glyph, ab_glyph_rasterizer, arboard, craft-cms, craft-metadata, craft-raw, craft-tiff, craft-winprint-gdi, craft-xml, fdeflate, half, image, miniz_oxide, owned_ttf_parser, pin-project-lite, raw-window-handle
+Applies to: ab_glyph, ab_glyph_rasterizer, arboard, craft-cms, craft-metadata, craft-raw, craft-tiff, craft-winprint-gdi, craft-xml, fdeflate, half, image, miniz_oxide, owned_ttf_parser, pin-project-lite, raw-window-handle
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -433,7 +433,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Gilt für: adler2
+Applies to: adler2
 ====================================================================================================
 Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
 
@@ -449,7 +449,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Gilt für: adler2
+Applies to: adler2
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -654,7 +654,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: adler2, displaydoc, glow, itoa, once_cell, pin-project-lite, proc-macro2, quote, rustc-hash, serde, serde_core, serde_derive, serde_json, smol_str, syn, thiserror, thiserror-impl, unicode-ident, zmij
+Applies to: adler2, displaydoc, glow, itoa, once_cell, pin-project-lite, proc-macro2, quote, rustc-hash, serde, serde_core, serde_derive, serde_json, smol_str, syn, thiserror, thiserror-impl, unicode-ident, zmij
 ====================================================================================================
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -681,7 +681,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: ahash, arrayvec, autocfg, bitflags, cfg-if, cgl, core-foundation, core-foundation-sys, core-graphics, core-graphics-types, crossbeam-deque, crossbeam-epoch, crossbeam-utils, displaydoc, either, equivalent, flate2, form_urlencoded, glow, hashbrown, idna, idna_adapter, indexmap, lock_api, log, num-traits, once_cell, parking_lot, parking_lot_core, percent-encoding, png, rayon, rayon-core, renderdoc-sys, rustc-hash, scopeguard, smallvec, smol_str, stable_deref_trait, ttf-parser, unicode-segmentation, unicode-width, url, version_check, weezl
+Applies to: ahash, arrayvec, autocfg, bitflags, cfg-if, cgl, core-foundation, core-foundation-sys, core-graphics, core-graphics-types, crossbeam-deque, crossbeam-epoch, crossbeam-utils, displaydoc, either, equivalent, flate2, form_urlencoded, glow, hashbrown, idna, idna_adapter, indexmap, lock_api, log, num-traits, once_cell, parking_lot, parking_lot_core, percent-encoding, png, rayon, rayon-core, renderdoc-sys, rustc-hash, scopeguard, smallvec, smol_str, stable_deref_trait, ttf-parser, unicode-segmentation, unicode-width, url, version_check, weezl
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -886,7 +886,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: ahash
+Applies to: ahash
 ====================================================================================================
 Copyright (c) 2018 Tom Kaitchuck
 
@@ -915,7 +915,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: alloc-no-stdlib, brotli-decompressor
+Applies to: alloc-no-stdlib, brotli-decompressor
 ====================================================================================================
 Copyright (c) 2016 Dropbox, Inc.
 All rights reserved.
@@ -931,7 +931,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Gilt für: arboard
+Applies to: arboard
 ====================================================================================================
 MIT License
 
@@ -956,7 +956,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: arrayvec
+Applies to: arrayvec
 ====================================================================================================
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
 
@@ -985,7 +985,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: autocfg
+Applies to: autocfg
 ====================================================================================================
 Copyright (c) 2018 Josh Stone
 
@@ -1014,7 +1014,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: bit-set, bit-vec
+Applies to: bit-set, bit-vec
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -1219,7 +1219,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: bit-set, bit-vec
+Applies to: bit-set, bit-vec
 ====================================================================================================
 Copyright (c) 2023 The Rust Project Developers
 
@@ -1248,7 +1248,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: bitflags, log, num-traits
+Applies to: bitflags, log, num-traits
 ====================================================================================================
 Copyright (c) 2014 The Rust Project Developers
 
@@ -1277,7 +1277,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: block-buffer, crypto-common, digest, md-5
+Applies to: block-buffer, crypto-common, digest, md-5
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -1482,7 +1482,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: block-buffer
+Applies to: block-buffer
 ====================================================================================================
 Copyright (c) 2018-2019 The RustCrypto Project Developers
 
@@ -1511,7 +1511,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: bytemuck, bytemuck_derive
+Applies to: bytemuck, bytemuck_derive
 ====================================================================================================
 Apache License
 Version 2.0, January 2004
@@ -1576,7 +1576,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: bytemuck, bytemuck_derive
+Applies to: bytemuck, bytemuck_derive
 ====================================================================================================
 MIT License
 
@@ -1589,7 +1589,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: bytemuck, bytemuck_derive
+Applies to: bytemuck, bytemuck_derive
 ====================================================================================================
 Copyright (c) 2019 Daniel "Lokathor" Gee.
 
@@ -1604,7 +1604,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: byteorder-lite, memchr
+Applies to: byteorder-lite, memchr
 ====================================================================================================
 The MIT License (MIT)
 
@@ -1629,7 +1629,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: byteorder-lite, memchr
+Applies to: byteorder-lite, memchr
 ====================================================================================================
 This is free and unencumbered software released into the public domain.
 
@@ -1657,7 +1657,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 ====================================================================================================
-Gilt für: cfg-if
+Applies to: cfg-if
 ====================================================================================================
 Copyright (c) 2014 Alex Crichton
 
@@ -1686,7 +1686,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: cfg_aliases
+Applies to: cfg_aliases
 ====================================================================================================
 MIT License
 
@@ -1699,7 +1699,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: cfg_aliases
+Applies to: cfg_aliases
 ====================================================================================================
 # 3rd Party Notices
 
@@ -1729,7 +1729,7 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
 ---
 
 ====================================================================================================
-Gilt für: cgl, core-graphics
+Applies to: cgl, core-graphics
 ====================================================================================================
 Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
@@ -1738,7 +1738,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 
 ====================================================================================================
-Gilt für: cgl, core-foundation, core-foundation-sys, core-graphics, core-graphics-types
+Applies to: cgl, core-foundation, core-foundation-sys, core-graphics, core-graphics-types
 ====================================================================================================
 Copyright (c) 2012-2013 Mozilla Foundation
 
@@ -1767,7 +1767,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: chrono
+Applies to: chrono
 ====================================================================================================
 Rust-chrono is dual-licensed under The MIT License [1] and
 Apache 2.0 License [2]. Copyright (c) 2014--2026, Kang Seonghoon and
@@ -2010,7 +2010,7 @@ limitations under the License.
 ~~~~
 
 ====================================================================================================
-Gilt für: codespan-reporting, nohash-hasher, static_assertions, utf8_iter, utf_types, zune-core, zune-jpeg
+Applies to: codespan-reporting, nohash-hasher, static_assertions, utf8_iter, utf_types, zune-core, zune-jpeg
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -2215,7 +2215,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: craft-cms, craft-metadata, craft-raw, craft-tiff, craft-xml
+Applies to: craft-cms, craft-metadata, craft-raw, craft-tiff, craft-xml
 ====================================================================================================
 MIT License
 
@@ -2240,7 +2240,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: craft-cms, craft-metadata, craft-raw, craft-tiff, craft-xml
+Applies to: craft-cms, craft-metadata, craft-raw, craft-tiff, craft-xml
 ====================================================================================================
 craft-libs
 Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
@@ -3072,7 +3072,7 @@ Pavel Pertsev. The upstream repository ships no LICENSE file; its README ("MIT/X
 with that author's name and no year, since upstream gives none.
 
 ====================================================================================================
-Gilt für: craft-winprint-gdi
+Applies to: craft-winprint-gdi
 ====================================================================================================
 MIT License
 
@@ -3097,7 +3097,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: crc32fast, dpi, foreign-types, foreign-types-macros, foreign-types-shared, quick-error, winit
+Applies to: crc32fast, dpi, foreign-types, foreign-types-macros, foreign-types-shared, quick-error, winit
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -3302,7 +3302,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: crc32fast
+Applies to: crc32fast
 ====================================================================================================
 MIT License
 
@@ -3327,7 +3327,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: crossbeam-deque, crossbeam-epoch, crossbeam-utils
+Applies to: crossbeam-deque, crossbeam-epoch, crossbeam-utils
 ====================================================================================================
 The MIT License (MIT)
 
@@ -3358,7 +3358,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: crypto-common
+Applies to: crypto-common
 ====================================================================================================
 Copyright (c) 2021 RustCrypto Developers
 
@@ -3387,7 +3387,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: cursor-icon
+Applies to: cursor-icon
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -3592,7 +3592,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: cursor-icon
+Applies to: cursor-icon
 ====================================================================================================
 Copyright (c) 2023 Kirill Chibisov
 
@@ -3615,7 +3615,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: cursor-icon
+Applies to: cursor-icon
 ====================================================================================================
 Copyright (c) 2023 Kirill Chibisov
 
@@ -3630,7 +3630,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: digest
+Applies to: digest
 ====================================================================================================
 Copyright (c) 2017 Artyom Pavlov
 
@@ -3659,7 +3659,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: dirs, dirs-sys
+Applies to: dirs, dirs-sys
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -3837,7 +3837,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 
 ====================================================================================================
-Gilt für: dirs, dirs-sys
+Applies to: dirs, dirs-sys
 ====================================================================================================
 Copyright (c) 2018-2019 dirs-rs contributors
 
@@ -3860,7 +3860,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: document-features
+Applies to: document-features
 ====================================================================================================
 Apache License
 Version 2.0, January 2004
@@ -3937,7 +3937,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: document-features
+Applies to: document-features
 ====================================================================================================
 Copyright (c) 2020 Olivier Goffart <ogoffart@sixtyfps.io>
 
@@ -3960,7 +3960,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: dpi
+Applies to: dpi
 ====================================================================================================
 rust-lang/libm as a whole is available for use under the MIT license:
 
@@ -4015,7 +4015,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 
 ====================================================================================================
-Gilt für: either
+Applies to: either
 ====================================================================================================
 Copyright (c) 2015
 
@@ -4044,7 +4044,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: epaint_default_fonts
+Applies to: epaint_default_fonts
 ====================================================================================================
 MIT License
 
@@ -4057,7 +4057,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: epaint_default_fonts
+Applies to: epaint_default_fonts
 ====================================================================================================
 The work in the Hack project is Copyright 2018 Source Foundry Authors and licensed under the MIT License
 
@@ -4092,7 +4092,7 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
 
 ====================================================================================================
-Gilt für: epaint_default_fonts
+Applies to: epaint_default_fonts
 ====================================================================================================
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
@@ -4188,7 +4188,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ====================================================================================================
-Gilt für: epaint_default_fonts
+Applies to: epaint_default_fonts
 ====================================================================================================
 -------------------------------
 UBUNTU FONT LICENCE Version 1.0
@@ -4288,7 +4288,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 
 ====================================================================================================
-Gilt für: equivalent
+Applies to: equivalent
 ====================================================================================================
 Copyright (c) 2016--2023
 
@@ -4317,7 +4317,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: error-code
+Applies to: error-code
 ====================================================================================================
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -4344,7 +4344,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: fax
+Applies to: fax
 ====================================================================================================
 Copyright © 2021 The pdf-rs contributers.
 
@@ -4355,7 +4355,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: fdeflate, image
+Applies to: fdeflate, image
 ====================================================================================================
 MIT License
 
@@ -4384,7 +4384,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: flate2
+Applies to: flate2
 ====================================================================================================
 Copyright (c) 2014-2026 Alex Crichton
 
@@ -4413,7 +4413,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: foldhash
+Applies to: foldhash
 ====================================================================================================
 Copyright (c) 2024 Orson Peters
 
@@ -4436,7 +4436,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: foreign-types, foreign-types-macros, foreign-types-shared
+Applies to: foreign-types, foreign-types-macros, foreign-types-shared
 ====================================================================================================
 Copyright (c) 2017 The foreign-types Developers
 
@@ -4459,7 +4459,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: form_urlencoded
+Applies to: form_urlencoded
 ====================================================================================================
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -4488,7 +4488,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: generic-array
+Applies to: generic-array
 ====================================================================================================
 The MIT License (MIT)
 
@@ -4513,7 +4513,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: getrandom
+Applies to: getrandom
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -4718,7 +4718,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: getrandom
+Applies to: getrandom
 ====================================================================================================
 Copyright (c) 2018-2026 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -4748,7 +4748,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: glow
+Applies to: glow
 ====================================================================================================
 This software is provided 'as-is', without any express or implied
 warranty.  In no event will the authors be held liable for any damages
@@ -4767,7 +4767,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: glutin, glutin_egl_sys, glutin_wgl_sys
+Applies to: glutin, glutin_egl_sys, glutin_wgl_sys
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -4972,7 +4972,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: glutin-winit
+Applies to: glutin-winit
 ====================================================================================================
 Copyright © 2022 Kirill Chibisov
 
@@ -4995,7 +4995,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: half
+Applies to: half
 ====================================================================================================
 MIT License
 
@@ -5018,7 +5018,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: hashbrown
+Applies to: hashbrown
 ====================================================================================================
 Copyright (c) 2016 Amanieu d'Antras
 
@@ -5047,7 +5047,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data, icu_properties, icu_properties_data, icu_provider, litemap, potential_utf, tinystr, writeable, yoke, yoke-derive, zerofrom, zerofrom-derive, zerotrie, zerovec, zerovec-derive
+Applies to: icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data, icu_properties, icu_properties_data, icu_provider, litemap, potential_utf, tinystr, writeable, yoke, yoke-derive, zerofrom, zerofrom-derive, zerotrie, zerovec, zerovec-derive
 ====================================================================================================
 UNICODE LICENSE V3
 
@@ -5097,7 +5097,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ====================================================================================================
-Gilt für: idna, percent-encoding, url
+Applies to: idna, percent-encoding, url
 ====================================================================================================
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -5126,7 +5126,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: idna_adapter
+Applies to: idna_adapter
 ====================================================================================================
 Copyright (c) The rust-url developers
 
@@ -5155,7 +5155,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: indexmap
+Applies to: indexmap
 ====================================================================================================
 Copyright (c) 2016--2017
 
@@ -5184,7 +5184,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: itoa, libc, litrs, proc-macro2, quote, rustc-hash, serde, serde_core, serde_derive, serde_json, syn, thiserror, thiserror-impl, unicode-ident
+Applies to: itoa, libc, litrs, proc-macro2, quote, rustc-hash, serde, serde_core, serde_derive, serde_json, syn, thiserror, thiserror-impl, unicode-ident
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -5364,7 +5364,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Gilt für: libc
+Applies to: libc
 ====================================================================================================
 Copyright (c) The Rust Project Developers
 
@@ -5393,7 +5393,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: libloading
+Applies to: libloading
 ====================================================================================================
 Copyright © 2015, Simonas Kazlauskas
 
@@ -5409,7 +5409,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 
 ====================================================================================================
-Gilt für: libm
+Applies to: libm
 ====================================================================================================
 rust-lang/libm as a whole is available for use under the MIT license:
 
@@ -5671,7 +5671,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 
 ====================================================================================================
-Gilt für: litrs
+Applies to: litrs
 ====================================================================================================
 Copyright (c) 2020 Project Developers
 
@@ -5700,7 +5700,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: lock_api, parking_lot, parking_lot_core
+Applies to: lock_api, parking_lot, parking_lot_core
 ====================================================================================================
 Copyright (c) 2016 The Rust Project Developers
 
@@ -5729,7 +5729,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: md-5
+Applies to: md-5
 ====================================================================================================
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation
@@ -5760,14 +5760,14 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: memchr
+Applies to: memchr
 ====================================================================================================
 This project is dual-licensed under the Unlicense and MIT licenses.
 
 You may use this code under the terms of either license.
 
 ====================================================================================================
-Gilt für: memoffset
+Applies to: memoffset
 ====================================================================================================
 Copyright (c) 2017 Gilad Naaman
 
@@ -5790,7 +5790,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: miniz_oxide
+Applies to: miniz_oxide
 ====================================================================================================
 MIT License
 
@@ -5819,7 +5819,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: miniz_oxide
+Applies to: miniz_oxide
 ====================================================================================================
 MIT License
 
@@ -5847,7 +5847,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: miniz_oxide
+Applies to: miniz_oxide
 ====================================================================================================
 Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
@@ -5865,7 +5865,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: moxcms, pxfm
+Applies to: moxcms, pxfm
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -6070,7 +6070,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: moxcms, pxfm
+Applies to: moxcms, pxfm
 ====================================================================================================
 Copyright (c) Radzivon Bartoshyk. All rights reserved.
 
@@ -6100,7 +6100,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Gilt für: nohash-hasher
+Applies to: nohash-hasher
 ====================================================================================================
 Copyright 2018 Parity Technologies (UK) Ltd.
 
@@ -6122,7 +6122,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: option-ext
+Applies to: option-ext
 ====================================================================================================
 Mozilla Public License Version 2.0
 ==================================
@@ -6499,7 +6499,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ====================================================================================================
-Gilt für: png
+Applies to: png
 ====================================================================================================
 Copyright (c) 2015 nwin
 
@@ -6528,7 +6528,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: quick-error
+Applies to: quick-error
 ====================================================================================================
 Copyright (c) 2015 The quick-error Developers
 
@@ -6551,7 +6551,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: quick-xml
+Applies to: quick-xml
 ====================================================================================================
 The MIT License (MIT)
 
@@ -6578,7 +6578,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: raw-window-handle
+Applies to: raw-window-handle
 ====================================================================================================
 MIT License
 
@@ -6603,7 +6603,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: raw-window-handle
+Applies to: raw-window-handle
 ====================================================================================================
 Copyright (c) 2020 Osspial
 
@@ -6618,7 +6618,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: rayon, rayon-core
+Applies to: rayon, rayon-core
 ====================================================================================================
 Copyright (c) 2010 The Rust Project Developers
 
@@ -6647,7 +6647,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: renderdoc-sys
+Applies to: renderdoc-sys
 ====================================================================================================
 Copyright (c) 2022 Eyal Kalderon
 
@@ -6676,7 +6676,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: rfd
+Applies to: rfd
 ====================================================================================================
 MIT License
 
@@ -6701,7 +6701,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: scopeguard
+Applies to: scopeguard
 ====================================================================================================
 Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 
@@ -6730,7 +6730,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: simd-adler32
+Applies to: simd-adler32
 ====================================================================================================
 MIT License
 
@@ -6755,7 +6755,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: smallvec
+Applies to: smallvec
 ====================================================================================================
 Copyright (c) 2018 The Servo Project Developers
 
@@ -6784,7 +6784,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: stable_deref_trait
+Applies to: stable_deref_trait
 ====================================================================================================
 Copyright (c) 2017 Robert Grosse
 
@@ -6813,7 +6813,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: static_assertions
+Applies to: static_assertions
 ====================================================================================================
 MIT License
 
@@ -6838,7 +6838,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: synstructure
+Applies to: synstructure
 ====================================================================================================
 Copyright 2016 Nika Layzell
 
@@ -6849,7 +6849,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: tiff
+Applies to: tiff
 ====================================================================================================
 MIT License
 
@@ -6874,7 +6874,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: tracing, tracing-attributes, tracing-core
+Applies to: tracing, tracing-attributes, tracing-core
 ====================================================================================================
 Copyright (c) 2019 Tokio Contributors
 
@@ -6903,7 +6903,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: ttf-parser
+Applies to: ttf-parser
 ====================================================================================================
 Copyright (c) 2018 Yevhenii Reizner
 
@@ -6926,7 +6926,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: type-map
+Applies to: type-map
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -7335,7 +7335,7 @@ limitations under the License.
    limitations under the License.
 
 ====================================================================================================
-Gilt für: type-map
+Applies to: type-map
 ====================================================================================================
 Copyright (c) 2022 Jacob Brown
 
@@ -7418,12 +7418,12 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: typenum
+Applies to: typenum
 ====================================================================================================
 MIT OR Apache-2.0
 
 ====================================================================================================
-Gilt für: typenum
+Applies to: typenum
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -7628,7 +7628,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: typenum
+Applies to: typenum
 ====================================================================================================
 The MIT License (MIT)
 
@@ -7653,7 +7653,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: unicode-ident
+Applies to: unicode-ident
 ====================================================================================================
 UNICODE LICENSE V3
 
@@ -7696,7 +7696,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ====================================================================================================
-Gilt für: unicode-segmentation, unicode-width
+Applies to: unicode-segmentation, unicode-width
 ====================================================================================================
 Licensed under the Apache License, Version 2.0
 <LICENSE-APACHE or
@@ -7707,7 +7707,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 
 ====================================================================================================
-Gilt für: unicode-segmentation, unicode-width
+Applies to: unicode-segmentation, unicode-width
 ====================================================================================================
 Copyright (c) 2015 The Rust Project Developers
 
@@ -7736,7 +7736,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: utf8_iter
+Applies to: utf8_iter
 ====================================================================================================
 Copyright Mozilla Foundation
 
@@ -7782,7 +7782,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
 ====================================================================================================
-Gilt für: utf8_iter, utf_types
+Applies to: utf8_iter, utf_types
 ====================================================================================================
 Copyright Mozilla Foundation
 
@@ -7811,7 +7811,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: utf_types
+Applies to: utf_types
 ====================================================================================================
 Copyright Mozilla Foundation
 
@@ -7835,7 +7835,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
 ====================================================================================================
-Gilt für: version_check
+Applies to: version_check
 ====================================================================================================
 The MIT License (MIT)
 Copyright (c) 2017-2018 Sergio Benitez
@@ -7858,7 +7858,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: web-time
+Applies to: web-time
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -8063,7 +8063,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: web-time
+Applies to: web-time
 ====================================================================================================
 MIT License
 
@@ -8088,7 +8088,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: webbrowser
+Applies to: webbrowser
 ====================================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -8282,7 +8282,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Gilt für: webbrowser
+Applies to: webbrowser
 ====================================================================================================
 The MIT License (MIT)
 
@@ -8313,7 +8313,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: weezl
+Applies to: weezl
 ====================================================================================================
 The MIT License (MIT)
 
@@ -8338,7 +8338,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: windows-link, windows-sys, windows-targets, windows_x86_64_gnu
+Applies to: windows-link, windows-sys, windows-targets, windows_x86_64_gnu
 ====================================================================================================
 MIT License
 
@@ -8363,7 +8363,7 @@ MIT License
     SOFTWARE
 
 ====================================================================================================
-Gilt für: xml-rs
+Applies to: xml-rs
 ====================================================================================================
 The MIT License (MIT)
 
@@ -8388,7 +8388,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: zerocopy, zerocopy-derive
+Applies to: zerocopy, zerocopy-derive
 ====================================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -8593,7 +8593,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-Gilt für: zerocopy, zerocopy-derive
+Applies to: zerocopy, zerocopy-derive
 ====================================================================================================
 Copyright 2019 The Fuchsia Authors.
 
@@ -8621,7 +8621,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Gilt für: zerocopy, zerocopy-derive
+Applies to: zerocopy, zerocopy-derive
 ====================================================================================================
 Copyright 2023 The Fuchsia Authors
 
@@ -8650,7 +8650,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Gilt für: zlib-rs
+Applies to: zlib-rs
 ====================================================================================================
 (C) 2024 Trifecta Tech Foundation 
 
@@ -8673,7 +8673,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Gilt für: zune-core, zune-jpeg
+Applies to: zune-core, zune-jpeg
 ====================================================================================================
 MIT License
 
@@ -8698,7 +8698,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Gilt für: zune-core, zune-jpeg
+Applies to: zune-core, zune-jpeg
 ====================================================================================================
 zlib License
 

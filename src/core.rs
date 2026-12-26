@@ -1,4 +1,4 @@
-//! Rechenkern: RAW -> Kamera-RGB, Chart finden, Felder messen, Matrix und Kameraprofil berechnen.
+//! Core: RAW -> camera RGB, find the chart, measure patches, compute matrix and camera profile.
 use crate::chart::{B, Chart, E, H, HB, M, PASSPORT, PATCH, passport, positions};
 use crate::marker::MARKER;
 use rayon::prelude::*;
@@ -6,10 +6,10 @@ use rayon::prelude::*;
 pub type V3 = [f64; 3];
 pub type M3 = [[f64; 3]; 3];
 pub const D50: V3 = [0.96422, 1.0, 0.82521];
-/// Lineares sRGB -> XYZ, nach Bradford auf D50 angepasst.
+/// Linear sRGB -> XYZ, Bradford-adapted to D50.
 pub const RGB_XYZ: M3 = [[0.4360747, 0.3850649, 0.1430804], [0.2225045, 0.7168786, 0.0606169], [0.0139322, 0.0971045, 0.7141733]];
 
-// ---------- kleine Mathematik ----------
+// ---------- small math ----------
 pub fn mv(m: &M3, v: V3) -> V3 {
     std::array::from_fn(|i| (0..3).map(|j| m[i][j] * v[j]).sum())
 }
@@ -19,7 +19,7 @@ pub fn mm(a: &M3, b: &M3) -> M3 {
 pub fn diag(v: V3) -> M3 {
     std::array::from_fn(|i| std::array::from_fn(|j| if i == j { v[i] } else { 0.0 }))
 }
-/// Gauss mit Pivotsuche. `None` bei singulaerer Matrix.
+/// Gaussian elimination with pivoting. `None` for a singular matrix.
 pub fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     for i in 0..n {
@@ -42,7 +42,7 @@ pub fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     }
     Some(b)
 }
-/// Kleinste Quadrate ueber die Normalgleichungen.
+/// Least squares via the normal equations.
 fn lstsq(rows: &[Vec<f64>], y: &[f64]) -> Option<Vec<f64>> {
     let n = rows.first()?.len();
     let a = (0..n).map(|i| (0..n).map(|j| rows.iter().map(|r| r[i] * r[j]).sum()).collect()).collect();
@@ -54,7 +54,7 @@ pub fn inv(m: &M3) -> Option<M3> {
     Some(std::array::from_fn(|i| std::array::from_fn(|j| c[j][i])))
 }
 
-// ---------- Farbe ----------
+// ---------- color ----------
 pub fn lab_xyz(l: V3) -> V3 {
     let f = |t: f64| if t > 6.0 / 29.0 { t.powi(3) } else { (t - 4.0 / 29.0) * 108.0 / 841.0 };
     let y = (l[0] + 16.0) / 116.0;
@@ -100,19 +100,19 @@ pub fn de2000(p: V3, q: V3) -> f64 {
 }
 
 // ---------- RAW ----------
-/// Lineares Kamera-RGB in halber Aufloesung (ein Pixel je 2x2-Bayerblock), 0..1.
+/// Linear camera RGB at half resolution (one pixel per 2x2 Bayer block), 0..1.
 pub struct Half {
     pub w: usize,
     pub h: usize,
     pub px: Vec<[f32; 3]>,
-    /// Exif-Orientierung 1..8
+    /// Exif orientation 1..8
     pub orient: u16,
     pub model: String,
 }
 pub fn load_half(bytes: &[u8]) -> Result<Half, String> {
     let r = craft_raw::decode(bytes).map_err(|e| e.to_string())?;
-    let craft_raw::RawData::U16(d) = &r.data else { return Err("RAW mit Fliesskommadaten wird nicht unterstuetzt".into()) };
-    let cfa = r.cfa.as_ref().filter(|c| c.width == 2 && c.height == 2 && r.cpp == 1).ok_or("Nur Kameras mit Bayer-Sensor werden unterstuetzt")?;
+    let craft_raw::RawData::U16(d) = &r.data else { return Err("RAW files with floating point data are not supported".into()) };
+    let cfa = r.cfa.as_ref().filter(|c| c.width == 2 && c.height == 2 && r.cpp == 1).ok_or("Only cameras with a Bayer sensor are supported")?;
     let a = r.active_area;
     let (w, h) = (a.width / 2, a.height / 2);
     let white = r.white_at(0);
@@ -135,7 +135,7 @@ pub fn load_half(bytes: &[u8]) -> Result<Half, String> {
     Ok(Half { w, h, px, orient: r.orientation.to_exif(), model: r.camera.model.clone().unwrap_or_default() })
 }
 
-// ---------- Marker finden ----------
+// ---------- find markers ----------
 pub struct Gray {
     pub w: usize,
     pub h: usize,
@@ -157,7 +157,7 @@ impl Gray {
     }
 }
 type P2 = [f64; 2];
-/// Homographie a -> b, kleinste Quadrate.
+/// Homography a -> b, least squares.
 fn homography(a: &[P2], b: &[P2]) -> Option<M3> {
     let norm = |p: &[P2]| {
         let n = p.len() as f64;
@@ -186,7 +186,7 @@ pub fn project(h: &M3, p: P2) -> P2 {
     [v[0] / v[2], v[1] / v[2]]
 }
 
-/// Viereck einer dunklen Flaeche aus ihren Randpunkten, im Uhrzeigersinn (Bildkoordinaten).
+/// Quadrilateral of a dark area from its edge points, clockwise (image coordinates).
 fn quad(p: &[P2]) -> Option<[P2; 4]> {
     let n = p.len() as f64;
     let c = [p.iter().map(|q| q[0]).sum::<f64>() / n, p.iter().map(|q| q[1]).sum::<f64>() / n];
@@ -197,12 +197,12 @@ fn quad(p: &[P2]) -> Option<[P2; 4]> {
     let r = p.iter().copied().max_by(|x, y| side(x).total_cmp(&side(y)))?;
     let l = p.iter().copied().min_by(|x, y| side(x).total_cmp(&side(y)))?;
     let d = (b[0] - a[0]).hypot(b[1] - a[1]);
-    // beide Seiten der Diagonale muessen aehnlich weit ausladen, sonst kein Viereck
+    // both sides of the diagonal must bulge by a similar amount, otherwise it is no quadrilateral
     let (u, v) = (side(&r) / d / d, -side(&l) / d / d);
     (u > 0.12 && v > 0.12 && u / v < 3.0 && v / u < 3.0).then_some([a, l, b, r])
 }
 
-/// Verfeinert die Ecken: Kantenlage quer zu jeder Seite suchen, Geraden anpassen, schneiden.
+/// Refines the corners: find the edge position across each side, fit lines, intersect them.
 fn refine(g: &Gray, q: [P2; 4]) -> Option<[P2; 4]> {
     let mut lines = [[0.0; 3]; 4];
     for (i, line) in lines.iter_mut().enumerate() {
@@ -266,7 +266,7 @@ fn refine(g: &Gray, q: [P2; 4]) -> Option<[P2; 4]> {
     Some(out)
 }
 
-/// Liest die Markernummer. Rueckgabe: Nummer und Ecken ab oben links im Uhrzeigersinn.
+/// Reads the marker number. Returns the number and the corners, clockwise from top left.
 fn read_marker(g: &Gray, q: [P2; 4]) -> Option<(usize, [P2; 4])> {
     let h = homography(&[[0.0, 0.0], [6.0, 0.0], [6.0, 6.0], [0.0, 6.0]], &q)?;
     let mut c = [[0.0; 6]; 6];
@@ -301,20 +301,20 @@ fn read_marker(g: &Gray, q: [P2; 4]) -> Option<(usize, [P2; 4])> {
     None
 }
 
-/// Gefundenes Chart: Seriennummer und je Haelfte eine Homographie Chart-px -> Bild-px.
+/// A detected chart: serial number and one homography per half, chart px -> image px.
 #[derive(Clone)]
 pub struct Found {
     pub serial: u32,
     pub hs: [M3; 2],
     pub markers: usize,
 }
-/// Das am besten sichtbare Chart.
+/// The most visible chart.
 pub fn find_chart(g: &Gray) -> Option<Found> {
     let mut v = find_charts(g);
     v.sort_by_key(|f| std::cmp::Reverse(f.markers));
     v.into_iter().next()
 }
-/// Alle eigenen Charts im Bild.
+/// All self-printed charts in the image.
 pub fn find_charts(g: &Gray) -> Vec<Found> {
     let (w, h) = (g.w, g.h);
     let mut sum = vec![0u32; (w + 1) * (h + 1)];
@@ -328,7 +328,7 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
     let hits: Vec<(usize, [P2; 4])> = [12usize, 32, 80]
         .into_par_iter()
         .flat_map_iter(|r| {
-            // adaptive Schwelle, dann zusammenhaengende dunkle Flaechen
+            // adaptive threshold, then connected dark areas
             let mut dark = vec![false; w * h];
             dark.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
                 let (y0, y1) = (y.saturating_sub(r), (y + r + 1).min(h));
@@ -350,7 +350,7 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
                 stack.push(i);
                 edge.clear();
                 let (mut n, mut bx) = (0usize, [w, h, 0, 0]);
-                // Randpunkte: erster und letzter Pixel je Zeile genuegen fuer die Huelle
+                // edge points: the first and last pixel of each row are enough for the hull
                 let mut rows: std::collections::HashMap<usize, (usize, usize)> = Default::default();
                 while let Some(p) = stack.pop() {
                     let (x, y) = (p % w, p / w);
@@ -377,7 +377,7 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
             out
         })
         .collect();
-    // je Seriennummer 8 Marker: 0-3 linke, 4-7 rechte Haelfte
+    // 8 markers per serial number: 0-3 left half, 4-7 right half
     let mut all: Vec<Found> = vec![];
     for s in 0..31 {
         let mut hs = [[[0.0; 3]; 3]; 2];
@@ -406,8 +406,8 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
     all
 }
 
-// ---------- ColorChecker mit 24 Feldern (Passport) ----------
-/// Sucht einfarbige, aehnlich grosse Flaechen, legt ein 6x4-Raster darueber und prueft die Farben.
+// ---------- 24-patch ColorChecker (Passport) ----------
+/// Finds plain areas of similar size, lays a 6x4 grid over them and checks the colors.
 pub fn find_passport(b: &Half) -> Option<Found> {
     let k = (b.w.max(b.h) / 1300).max(1);
     let (w, h) = (b.w / k, b.h / k);
@@ -436,7 +436,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
             x > 0 && y > 0 && x + 1 < w && y + 1 < h && (0..3).all(|n| (enc[i + 1][n] - enc[i - 1][n]).abs() < 0.045 && (enc[i + w][n] - enc[i - w][n]).abs() < 0.045)
         })
         .collect();
-    // einfarbige Flaechen: Mitte und Kantenlaenge
+    // plain areas: center and edge length
     let mut blobs: Vec<(P2, f64)> = vec![];
     let mut stack = vec![];
     for i in 0..w * h {
@@ -484,7 +484,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
                 if cross <= 0.0 || dot.abs() > 0.35 * cross || !(0.7..1.43).contains(&(len(u) / len(v))) || used[s] {
                     continue;
                 }
-                // Raster wachsen lassen; Schritte folgen der Perspektive
+                // grow the grid; the steps follow the perspective
                 let mut grid: std::collections::BTreeMap<(i32, i32), (P2, P2, P2)> = Default::default();
                 grid.insert((0, 0), (c, u, v));
                 let mut members = vec![s];
@@ -519,7 +519,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
                     let (gw, gh) = if r % 2 == 0 { (6, 4) } else { (4, 6) };
                     for ox in (x0.min(x1 - gw + 1) - 1)..=(x0.max(x1 - gw + 1) + 1) {
                         for oy in (y0.min(y1 - gh + 1) - 1)..=(y0.max(y1 - gh + 1) + 1) {
-                            // Rasterplatz -> Spalte/Zeile des Charts, vier Drehungen
+                            // grid position -> column/row of the chart, four rotations
                             let map = |g: &(i32, i32)| {
                                 let (i, j) = (g.0 - ox, g.1 - oy);
                                 let (col, row) = [(i, j), (j, 3 - i), (5 - i, 3 - j), (5 - j, i)][r as usize];
@@ -552,7 +552,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
             }
         }
     }
-    // Zufaellige Raster (Farbfaecher, Kacheln) liegen weit darueber
+    // random grids (color fans, tiles) score far worse
     let (e, hm) = best?;
     if e > 9.0 {
         return None;
@@ -563,7 +563,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
     Some(Found { serial: PASSPORT, hs: [hm, hm], markers: 0 })
 }
 
-// ---------- Messen ----------
+// ---------- measure ----------
 fn median(v: &mut [f32]) -> f64 {
     let m = v.len() / 2;
     f64::from(*v.select_nth_unstable_by(m, f32::total_cmp).1)
@@ -594,19 +594,19 @@ pub fn sample_spot(b: &Half, x: usize, y: usize, r: usize) -> V3 {
 }
 
 pub struct Measured {
-    /// Kamera-RGB je Feld, Beleuchtungsverlauf herausgerechnet.
+    /// Camera RGB per patch, with the illumination gradient removed.
     pub cam: Vec<V3>,
     pub ok: Vec<bool>,
-    /// Hellste zu dunkelster Stelle minus 1.
+    /// Brightest to darkest spot, minus 1.
     pub light: Option<f64>,
-    /// Kamera-RGB unverändert, 1 = Sättigung, und Beleuchtung je Feld (Mittel 1, leer: nicht messbar)
+    /// Unmodified camera RGB, 1 = saturation, and illumination per patch (mean 1, empty: not measurable)
     pub raw: Vec<V3>,
     pub map: Vec<f64>,
 }
 pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
     if f.serial == PASSPORT {
-        // Einheit: Feldabstand. Kein grauer Hintergrund, daher ohne Ausgleich der Beleuchtung
-        let cam: Vec<V3> = (0..24).map(|i| sample(b, &f.hs[0], (i % 6) as f64, (i / 6) as f64, 0.22, 0.02)).collect::<Option<_>>().ok_or("Chart ist im Bild angeschnitten")?;
+        // unit: patch pitch. There is no gray background, so illumination is not evened out
+        let cam: Vec<V3> = (0..24).map(|i| sample(b, &f.hs[0], (i % 6) as f64, (i / 6) as f64, 0.22, 0.02)).collect::<Option<_>>().ok_or("The chart is cut off in the photo")?;
         return Ok(Measured { ok: cam.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect(), raw: cam.clone(), map: vec![], cam, light: None });
     }
     let pos = positions();
@@ -620,14 +620,14 @@ pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
     for half in 0..2 {
         let (mut rows, mut bg) = (vec![], vec![]);
         for (i, p) in pos.iter().enumerate().filter(|(_, p)| (p[0] >= HB as f64) == (half == 1)) {
-            raw[i] = sample(b, &f.hs[half], p[0], p[1], k * 0.5, 4.0).ok_or("Chart ist im Bild angeschnitten")?;
+            raw[i] = sample(b, &f.hs[half], p[0], p[1], k * 0.5, 4.0).ok_or("The chart is cut off in the photo")?;
             for x in [p[0] - k - 22.0, p[0] + k + 22.0] {
-                let v = sample(b, &f.hs[half], x, p[1], 9.0, 2.0).ok_or("Chart ist im Bild angeschnitten")?;
+                let v = sample(b, &f.hs[half], x, p[1], 9.0, 2.0).ok_or("The chart is cut off in the photo")?;
                 rows.push(row(x, p[1]));
                 bg.push(v.iter().sum::<f64>() / 3.0);
             }
         }
-        let c = lstsq(&rows, &bg).ok_or("Beleuchtung nicht bestimmbar")?;
+        let c = lstsq(&rows, &bg).ok_or("Illumination could not be determined")?;
         for (i, p) in pos.iter().enumerate().filter(|(_, p)| (p[0] >= HB as f64) == (half == 1)) {
             light[i] = row(p[0], p[1]).iter().zip(&c).map(|(a, b)| a * b).sum();
         }
@@ -635,24 +635,24 @@ pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
     let mean = light.iter().sum::<f64>() / light.len() as f64;
     let (lo, hi) = light.iter().fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
     if lo <= 0.0 {
-        return Err("Chart ist zu dunkel".into());
+        return Err("The chart is too dark".into());
     }
     let ok = raw.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect();
     let cam = raw.iter().zip(&light).map(|(v, l)| v.map(|c| c * mean / l)).collect();
     Ok(Measured { cam, ok, light: Some(hi / lo - 1.0), map: light.iter().map(|l| l / mean).collect(), raw })
 }
 
-// ---------- Korrektur ----------
+// ---------- correction ----------
 #[derive(Clone, Default)]
 pub struct Correction {
     pub serial: u32,
     pub chart_name: String,
     pub camera: String,
-    /// Kamera-RGB -> lineares sRGB.
+    /// Camera RGB -> linear sRGB.
     pub matrix: M3,
-    /// Kamera-RGB einer neutralen Flaeche, G = 1.
+    /// Camera RGB of a neutral surface, G = 1.
     pub neutral: V3,
-    /// Neutralpunkt stammt aus geeichten Graufeldern; Streuung R/B in Prozent.
+    /// The neutral point comes from calibrated gray patches; R/B spread in percent.
     pub gray_spread: Option<f64>,
     pub de: Vec<f64>,
     pub ok: Vec<bool>,
@@ -660,16 +660,16 @@ pub struct Correction {
     pub light: Option<f64>,
     pub raw: Vec<V3>,
     pub map: Vec<f64>,
-    /// Bestes Pipettenfeld und der Weissabgleich, den ein Klick darauf ergaebe
+    /// Best eyedropper patch and the white balance a click on it would give
     pub pick: Option<(String, (u32, i32))>,
-    /// Je Feld: Bezeichnung, Referenz und im Foto gemessenes Lab nach der Korrektur.
+    /// Per patch: label, reference and the Lab value measured in the photo after correction.
     pub fields: Vec<(String, V3, V3)>,
-    /// Entzerrtes, korrigiertes Chart fuer die Fit-Ansicht.
+    /// Rectified, corrected chart for the fit view.
     pub sheet: Option<std::sync::Arc<crate::scene::Img>>,
-    /// Weissabgleich als Farbtemperatur und Toenung, passend zu den Farbmatrizen des Standardprofils der Kamera.
-    /// None: kein Standardprofil vorhanden, dann traegt das eigene Profil den Weissabgleich bei TEMP/TINT.
+    /// White balance as temperature and tint, matching the color matrices of the camera's standard profile.
+    /// None: there is no standard profile, so our own profile carries the white balance at TEMP/TINT.
     pub wb: Option<(u32, i32)>,
-    /// Alle eigenen Charts auf dem Foto.
+    /// All self-printed charts in the photo.
     pub seen: Vec<u32>,
 }
 impl Correction {
@@ -680,7 +680,7 @@ impl Correction {
     pub fn max(&self) -> f64 {
         self.de.iter().zip(&self.ok).filter(|x| *x.1).map(|x| *x.0).fold(0.0, f64::max)
     }
-    /// Vorschau: Kamera-RGB -> sRGB 8 Bit. Ausgefressene Stellen bleiben neutral.
+    /// Preview: camera RGB -> 8-bit sRGB. Clipped areas stay neutral.
     pub fn apply(&self, c: [f32; 3]) -> [u8; 3] {
         let n = self.neutral.iter().fold(0f64, |a, b| a.max(*b));
         let v = mv(&self.matrix, std::array::from_fn(|i| f64::from(c[i]).min(self.neutral[i] / n)));
@@ -688,7 +688,7 @@ impl Correction {
     }
 }
 
-/// Entzerrt das Chart und wendet die Korrektur an.
+/// Rectifies the chart and applies the correction.
 pub fn sheet(b: &Half, f: &Found, c: &Correction) -> crate::scene::Img {
     let pass = f.serial == PASSPORT;
     let (w, h) = if pass { (870, 580) } else { (B / 2, H / 2) };
@@ -705,7 +705,7 @@ pub fn sheet(b: &Half, f: &Found, c: &Correction) -> crate::scene::Img {
     crate::scene::Img { w, h, rgb }
 }
 
-/// 3x3 ohne Offset, relative Gewichtung. `neutral` wird exakt auf R = G = B abgebildet.
+/// 3x3 without offset, relative weighting. `neutral` is mapped exactly to R = G = B.
 fn fit(cam: &[V3], target: &[V3], use_: &[bool], neutral: Option<V3>) -> Option<M3> {
     let (mut rows, mut y): (Vec<Vec<f64>>, [Vec<f64>; 3]) = (vec![], Default::default());
     for ((c, t), _) in cam.iter().zip(target).zip(use_).filter(|x| *x.1) {
@@ -734,18 +734,18 @@ fn fit(cam: &[V3], target: &[V3], use_: &[bool], neutral: Option<V3>) -> Option<
 
 pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correction, String> {
     if m.ok.iter().filter(|o| **o).count() < 12 {
-        return Err("Zu viele Felder überbelichtet, Chart knapper belichten".into());
+        return Err("Too many patches are overexposed, expose the chart a little less".into());
     }
     let labs: Vec<V3> = chart.patches.iter().map(|p| p.lab).collect();
     let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
     let back = if chart.serial == PASSPORT { fit(&m.cam, &target, &m.ok, None).and_then(|m| inv(&m)) } else { None };
-    // Neutralpunkt aus den geeichten Graufeldern
+    // neutral point from the calibrated gray patches
     let g: Vec<[f64; 2]> = (0..labs.len())
         .filter(|&i| m.ok[i])
         .filter_map(|i| {
             let mut e = *chart.gray.get(&chart.patches[i].id)?;
             if let Some(b) = &back {
-                // Passport: Restfarbe des Graufelds so, wie diese Kamera sie sieht
+                // Passport: residual color of the gray patch the way this camera sees it
                 let (g, w) = (mv(b, target[i]), mv(b, [1.0; 3]));
                 e = [g[0] / g[1] / (w[0] / w[1]), g[2] / g[1] / (w[2] / w[1])];
             }
@@ -759,7 +759,7 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
         spread = (0..2).map(|k| (g.iter().map(|v| (v[k] / a[k] - 1.0).powi(2)).sum::<f64>() / n).sqrt() * 100.0).reduce(f64::max);
         neutral = Some([a[0], 1.0, a[1]]);
     }
-    let bad = "Matrix nicht berechenbar";
+    let bad = "The matrix cannot be computed";
     let mat = fit(&m.cam, &target, &m.ok, neutral).ok_or(bad)?;
     let err = |mat: &M3, i: usize| de2000(xyz_lab(mv(&RGB_XYZ, mv(mat, m.cam[i]))), labs[i]);
     let mut loo = vec![];
@@ -799,12 +799,12 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
     })
 }
 
-// ---------- Lightroom-Profil ----------
-/// Weisspunkt, den Lightroom bei 5000 K / Tönung +10 annimmt. Die Matrix des Profils bildet genau ihn
-/// auf den Neutralpunkt des Charts ab, deshalb stehen im XMP immer diese beiden Werte.
+// ---------- Lightroom profile ----------
+/// White point Lightroom assumes at 5000 K / tint +10. The profile matrix maps exactly this point
+/// to the neutral point of the chart, which is why the XMP always contains these two values.
 pub const TEMP: u32 = 5000;
 pub const TINT: i32 = 10;
-/// Robertson: Mired, u, v, Steigung der Linie gleicher Farbtemperatur (Tabelle der DNG-Spezifikation).
+/// Robertson: mired, u, v, slope of the isotemperature line (table from the DNG specification).
 const ISO: [[f64; 4]; 31] = [
     [0.0, 0.18006, 0.26352, -0.24341], [10.0, 0.18066, 0.26589, -0.25479], [20.0, 0.18133, 0.26846, -0.26876], [30.0, 0.18208, 0.27119, -0.28539],
     [40.0, 0.18293, 0.27407, -0.30470], [50.0, 0.18388, 0.27709, -0.32675], [60.0, 0.18494, 0.28021, -0.35156], [70.0, 0.18611, 0.28342, -0.37915],
@@ -819,7 +819,7 @@ fn unit(t: f64) -> [f64; 2] {
     let l = (1.0 + t * t).sqrt();
     [1.0 / l, t / l]
 }
-/// XYZ (Y = 1) zu Farbtemperatur und Tönung.
+/// XYZ (Y = 1) for a temperature and tint.
 pub fn white_xyz(temp: f64, tint: f64) -> V3 {
     let m = (1e6 / temp).clamp(0.0, 600.0);
     let i = ISO.iter().skip(1).position(|r| m <= r[0]).unwrap_or(29);
@@ -834,7 +834,7 @@ pub fn white_xyz(temp: f64, tint: f64) -> V3 {
     let (x, y) = (1.5 * u / k, v / k);
     [x / y, 1.0, (1.0 - x - y) / y]
 }
-/// Umkehrung von `white_xyz`.
+/// Inverse of `white_xyz`.
 pub fn temp_tint(w: V3) -> (f64, f64) {
     let n: f64 = w.iter().sum();
     let (x, y) = (w[0] / n, w[1] / n);
@@ -856,7 +856,7 @@ pub fn temp_tint(w: V3) -> (f64, f64) {
     }
     (5000.0, 0.0)
 }
-/// XYZ -> Kamera bei Farbtemperatur `t`, zwischen den beiden Kalibrierlichtarten nach Mired gemischt.
+/// XYZ -> camera at temperature `t`, interpolated in mired between the two calibration illuminants.
 fn camera_matrix(c: &craft_raw::ColorData, t: f64) -> Option<M3> {
     let (a, b) = (c.color_matrix[0]?, c.color_matrix[1].or(c.color_matrix[0])?);
     let kelvin = |i: u16| match i { 17 | 3 => 2856.0, 20 => 5503.0, 23 => 5003.0, 22 => 7504.0, _ => 6504.0f64 };
@@ -864,12 +864,12 @@ fn camera_matrix(c: &craft_raw::ColorData, t: f64) -> Option<M3> {
     let g = if (ta - tb).abs() < 1e-9 { 1.0 } else { ((1.0 / t - tb) / (ta - tb)).clamp(0.0, 1.0) };
     Some(std::array::from_fn(|i| std::array::from_fn(|k| a[i][k] * g + b[i][k] * (1.0 - g))))
 }
-/// Kamera-RGB (G = 1) einer neutralen Fläche bei diesem Weißabgleich.
+/// Camera RGB (G = 1) of a neutral surface at this white balance.
 pub fn neutral_at(c: &craft_raw::ColorData, temp: f64, tint: f64) -> Option<V3> {
     let n = mv(&camera_matrix(c, temp)?, white_xyz(temp, tint));
     Some(n.map(|v| v / n[1]))
 }
-/// Farbtemperatur und Tönung, bei denen `neutral` mit den Matrizen des Standardprofils neutral wird.
+/// Temperature and tint at which `neutral` becomes neutral with the matrices of the standard profile.
 pub fn white_balance(standard: &[u8], neutral: V3) -> Option<(u32, i32)> {
     let c = craft_raw::dcp::parse_dcp(standard).ok()?.color;
     let (mut t, mut tint) = (5000.0, 0.0);
@@ -878,7 +878,7 @@ pub fn white_balance(standard: &[u8], neutral: V3) -> Option<(u32, i32)> {
         t = t.clamp(2000.0, 50000.0);
     }
     let (k, i) = (t.round(), tint.round());
-    // ausserhalb der Reglerbereiche oder nicht getroffen: lieber der bisherige Weg
+    // outside the slider range or not matched: fall back to the profile that carries the white balance
     let n = neutral_at(&c, k, i)?;
     ((-150.0..=150.0).contains(&i) && (0..3).all(|j| (n[j] / (neutral[j] / neutral[1]) - 1.0).abs() < 0.01)).then_some((k as u32, i as i32))
 }
@@ -889,20 +889,20 @@ pub fn dcp(c: &Correction, name: &str, camera_model: &str, linear: bool, standar
     let g = mv(&c.matrix, c.neutral)[1];
     let mut fm = mm(&mm(&RGB_XYZ, &c.matrix), &diag(c.neutral));
     fm.iter_mut().flatten().for_each(|v| *v /= g);
-    // Zeilensummen exakt D50, sonst faerbt Lightroom Weiss ein
+    // row sums must be exactly D50, otherwise Lightroom tints white
     for i in 0..3 {
         let s: f64 = fm[i].iter().sum();
         fm[i].iter_mut().for_each(|v| *v *= D50[i] / s);
     }
     let w = white();
-    let mut cm = mm(&mm(&diag(c.neutral), &inv(&fm).ok_or("Matrix nicht umkehrbar")?), &diag(std::array::from_fn(|i| D50[i] / w[i])));
+    let mut cm = mm(&mm(&diag(c.neutral), &inv(&fm).ok_or("The matrix cannot be inverted")?), &diag(std::array::from_fn(|i| D50[i] / w[i])));
     let top = mv(&cm, D50).into_iter().fold(0.0, f64::max);
     cm.iter_mut().flatten().for_each(|v| *v /= top);
     let mut color = craft_raw::ColorData::default();
     color.illuminant = [23, 0];
     color.color_matrix = [Some(cm), None];
     color.forward_matrix = [Some(fm), None];
-    // Matrizen des Standardprofils: Farbtemperatur und Tönung bedeuten dann dasselbe wie in jedem anderen Profil
+    // matrices of the standard profile: temperature and tint then mean the same as in any other profile
     if let (Some(b), true) = (standard, c.wb.is_some()) {
         let p = craft_raw::dcp::parse_dcp(b).map_err(|e| e.to_string())?.color;
         (color.illuminant, color.color_matrix, color.forward_matrix) = (p.illuminant, p.color_matrix, p.color_matrix.map(|m| m.map(|_| fm)));
@@ -912,8 +912,8 @@ pub fn dcp(c: &Correction, name: &str, camera_model: &str, linear: bool, standar
     }
     craft_raw::dcp::write_dcp(&craft_raw::dcp::DcpProfile { name: name.into(), camera_model: camera_model.into(), color }).map_err(|e| e.to_string()).map(|b| dcp_layout(&b))
 }
-/// Baut die Datei so auf wie Adobes eigene Profile: Verzeichnis ab Byte 8, danach die Daten, dazu Signatur,
-/// Kopiererlaubnis und Urheber. Liegt das Verzeichnis am Ende, trägt Lightroom kein Kameramodell ein.
+/// Lays the file out like Adobe's own profiles: directory at byte 8, then the data, plus signature,
+/// copy permission and author. With the directory at the end, Lightroom records no camera model.
 fn dcp_layout(b: &[u8]) -> Vec<u8> {
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -950,12 +950,12 @@ fn dcp_layout(b: &[u8]) -> Vec<u8> {
     out.extend(data);
     out
 }
-/// Stellt ein früher geschriebenes Farbtreu-Profil auf den Aufbau von `dcp_layout` um. None: schon aktuell.
+/// Converts an older Farbtreu profile to the layout of `dcp_layout`. None: already current.
 pub fn dcp_renew(b: &[u8]) -> Option<Vec<u8>> {
     let ok = b.len() > 12 && b.starts_with(b"IIRC") && b[4..8] != 8u32.to_le_bytes() && craft_raw::dcp::parse_dcp(b).is_ok();
     ok.then(|| dcp_layout(b))
 }
-/// Standardprofil der Kamera mit linearer Tonkurve.
+/// Standard profile of the camera with a linear tone curve.
 pub fn dcp_standard_linear(name: &str, standard: &[u8]) -> Result<Vec<u8>, String> {
     let mut p = craft_raw::dcp::parse_dcp(standard).map_err(|e| e.to_string())?;
     p.color.profile.tone_curve = Some(craft_raw::profile::ToneCurve { points: vec![[0.0, 0.0], [1.0, 1.0]] });

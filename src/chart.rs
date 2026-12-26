@@ -1,4 +1,4 @@
-//! Testcharts: Aufbau, Eichdaten (JSON), Druckdatei mit eingerechnetem ICC-Profil, Druck.
+//! Test charts: layout, calibration data (JSON), print file with the ICC profile applied, printing.
 use crate::core::{D50, V3, lab_xyz, xyz_lab};
 use crate::marker::MARKER;
 use craft_cms::{Builtin, Intent, Profile, Transform};
@@ -6,25 +6,25 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-// Masse in px bei 300 dpi
+// dimensions in px at 300 dpi
 pub const B: usize = 1748;
 pub const H: usize = 1181;
 pub const HB: usize = B / 2;
-/// Markerkante, Randabstand, Ruhezone, Feldkante
+/// marker edge, margin, quiet zone, patch edge
 pub const M: usize = 96;
 pub const E: usize = 47;
 const Q: usize = 16;
 pub const PATCH: usize = 166;
 pub const MAX_SERIAL: u32 = 31;
 
-/// Name und Soll-Lab, in Feldreihenfolge A1..D6.
+/// Name and target Lab, in patch order A1..D6.
 const COLORS: [(&str, V3); 24] = [
-    ("Rot", [45., 48., 28.]), ("Gelb", [80., 3., 62.]), ("Cyan", [55., -24., -22.]), ("Orange", [63., 30., 52.]), ("Gruen", [52., -36., 28.]), ("Blau", [35., 8., -38.]),
-    ("Magenta", [48., 46., -12.]), ("Gelbgruen", [70., -22., 48.]), ("Rosa", [72., 24., 6.]), ("Violett", [35., 24., -28.]), ("Tuerkis", [68., -28., 0.]), ("Hellblau", [72., -6., -20.]),
-    ("Haut hell", [78., 12., 17.]), ("Haut dunkel", [38., 13., 15.]), ("Himmel", [52., -4., -22.]), ("Haut mittel", [64., 15., 20.]), ("Laub", [42., -14., 22.]), ("Braun", [34., 16., 24.]),
-    ("Weiss 95", [95., 0., 0.]), ("Grau 65", [65., 0., 0.]), ("Grau 35", [35., 0., 0.]), ("Grau 80", [80., 0., 0.]), ("Grau 50", [50., 0., 0.]), ("Grau 20", [20., 0., 0.]),
+    ("Red", [45., 48., 28.]), ("Yellow", [80., 3., 62.]), ("Cyan", [55., -24., -22.]), ("Orange", [63., 30., 52.]), ("Green", [52., -36., 28.]), ("Blue", [35., 8., -38.]),
+    ("Magenta", [48., 46., -12.]), ("Yellow-green", [70., -22., 48.]), ("Pink", [72., 24., 6.]), ("Violet", [35., 24., -28.]), ("Turquoise", [68., -28., 0.]), ("Light blue", [72., -6., -20.]),
+    ("Light skin", [78., 12., 17.]), ("Dark skin", [38., 13., 15.]), ("Sky", [52., -4., -22.]), ("Medium skin", [64., 15., 20.]), ("Foliage", [42., -14., 22.]), ("Brown", [34., 16., 24.]),
+    ("White 95", [95., 0., 0.]), ("Gray 65", [65., 0., 0.]), ("Gray 35", [35., 0., 0.]), ("Gray 80", [80., 0., 0.]), ("Gray 50", [50., 0., 0.]), ("Gray 20", [20., 0., 0.]),
 ];
-/// Feldmitten in Chart-px.
+/// Patch centers in chart px.
 pub fn positions() -> Vec<[f64; 2]> {
     let mx = (HB - 3 * PATCH - 2 * 60) / 2;
     (0..24)
@@ -39,7 +39,7 @@ pub fn positions() -> Vec<[f64; 2]> {
 pub struct Patch {
     pub id: String,
     pub name: String,
-    /// Tatsaechliche Druckfarbe, Lab D50/2°
+    /// Actual printed color, Lab D50/2°
     pub lab: V3,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,34 +49,66 @@ pub struct Chart {
     pub printer: String,
     pub profile: String,
     pub created: String,
-    /// Woher die Lab-Werte stammen
+    /// Where the Lab values come from
     pub reference: String,
     pub patches: Vec<Patch>,
-    /// Graufelder relativ zur Neutralreferenz: [R/G, B/G]
+    /// Gray patches relative to the neutral reference: [R/G, B/G]
     #[serde(default)]
     pub gray: BTreeMap<String, [f64; 2]>,
-    /// Gedruckte Geraetefarben je Feld. Leer: Sollfarben ohne Korrektur durch das Profil.
+    /// Printed device colors per patch. Empty: target colors through the profile, uncorrected.
     #[serde(default)]
     pub device: Vec<[u8; 3]>,
 }
-/// Seriennummer 0 steht für den ColorChecker mit 24 Feldern (Passport Photo 2, Classic, Mini).
+/// Serial number 0 is the 24-patch ColorChecker (Passport Photo 2, Classic, Mini).
 pub const PASSPORT: u32 = 0;
-/// Herstellerwerte ab November 2014, Lab D50/2° (X-Rite, über colour-science).
+/// Manufacturer values from November 2014, Lab D50/2° (X-Rite, via colour-science).
 const CLASSIC: [(&str, V3); 24] = [
-    ("Dunkle Haut", [37.54, 14.37, 14.92]), ("Helle Haut", [64.66, 19.27, 17.5]), ("Himmelblau", [49.32, -3.82, -22.54]), ("Laub", [43.46, -12.74, 22.72]), ("Blaue Blume", [54.94, 9.61, -24.79]), ("Blaugrün", [70.48, -32.26, -0.37]),
-    ("Orange", [62.73, 35.83, 56.5]), ("Violettblau", [39.43, 10.75, -45.17]), ("Mittelrot", [50.57, 48.64, 16.67]), ("Purpur", [30.1, 22.54, -20.87]), ("Gelbgrün", [71.77, -24.13, 58.19]), ("Orangegelb", [71.51, 18.24, 67.37]),
-    ("Blau", [28.37, 15.42, -49.8]), ("Grün", [54.38, -39.72, 32.27]), ("Rot", [42.43, 51.05, 28.62]), ("Gelb", [81.8, 2.67, 80.41]), ("Magenta", [50.63, 51.28, -14.12]), ("Cyan", [49.57, -29.71, -28.32]),
-    ("Weiß 9.5", [95.19, -1.03, 2.93]), ("Neutral 8", [81.29, -0.57, 0.44]), ("Neutral 6.5", [66.89, -0.75, -0.06]), ("Neutral 5", [50.76, -0.13, 0.14]), ("Neutral 3.5", [35.63, -0.46, -0.48]), ("Schwarz 2", [20.64, 0.07, -0.46]),
+    ("Dark skin", [37.54, 14.37, 14.92]), ("Light skin", [64.66, 19.27, 17.5]), ("Blue sky", [49.32, -3.82, -22.54]), ("Foliage", [43.46, -12.74, 22.72]), ("Blue flower", [54.94, 9.61, -24.79]), ("Bluish green", [70.48, -32.26, -0.37]),
+    ("Orange", [62.73, 35.83, 56.5]), ("Purplish blue", [39.43, 10.75, -45.17]), ("Moderate red", [50.57, 48.64, 16.67]), ("Purple", [30.1, 22.54, -20.87]), ("Yellow green", [71.77, -24.13, 58.19]), ("Orange yellow", [71.51, 18.24, 67.37]),
+    ("Blue", [28.37, 15.42, -49.8]), ("Green", [54.38, -39.72, 32.27]), ("Red", [42.43, 51.05, 28.62]), ("Yellow", [81.8, 2.67, 80.41]), ("Magenta", [50.63, 51.28, -14.12]), ("Cyan", [49.57, -29.71, -28.32]),
+    ("White 9.5", [95.19, -1.03, 2.93]), ("Neutral 8", [81.29, -0.57, 0.44]), ("Neutral 6.5", [66.89, -0.75, -0.06]), ("Neutral 5", [50.76, -0.13, 0.14]), ("Neutral 3.5", [35.63, -0.46, -0.48]), ("Black 2", [20.64, 0.07, -0.46]),
 ];
 pub fn passport() -> Chart {
     let patches: Vec<Patch> = CLASSIC.iter().enumerate().map(|(i, (n, lab))| Patch { id: format!("{}{}", ["A", "B", "C", "D"][i / 6], i % 6 + 1), name: (*n).into(), lab: *lab }).collect();
-    // Neutral 8 / 6.5 / 5 sind spektral flach; ihre kleine Restfarbe wird herausgerechnet
+    // Neutral 8 / 6.5 / 5 are spectrally flat; their small residual color is divided out
     let gray = patches[19..22].iter().map(|p| { let c = crate::core::lab_rgb(p.lab); (p.id.clone(), [c[0] / c[1], c[2] / c[1]]) }).collect();
-    Chart { serial: PASSPORT, name: "ColorChecker Passport Photo 2 / Classic 24".into(), printer: "Calibrite / X-Rite".into(), profile: "kein Druckprofil".into(), created: "Fertigung ab November 2014".into(), reference: "Herstellerwerte".into(), patches, gray, device: vec![] }
+    Chart { serial: PASSPORT, name: "ColorChecker Passport Photo 2 / Classic 24".into(), printer: "Calibrite / X-Rite".into(), profile: "no printer profile".into(), created: "made since November 2014".into(), reference: "Manufacturer values".into(), patches, gray, device: vec![] }
 }
-/// Feldnamen mit Umlauten; die Eichdateien verwenden ASCII.
-pub fn nice(s: &str) -> String {
-    s.replace("Gruen", "Grün").replace("gruen", "grün").replace("Tuerkis", "Türkis").replace("Weiss", "Weiß").replace(", noch nicht nachgemessen, Graufelder", ", Graufelder").replace("am PTFE", "am Neutralgrau").replace("geschaetzt (Pantone-Faecher + PTFE)", "Geschätzt mit Pantone-Fächer und Neutralgrau")
+/// Texts and file names of versions before 1.0, which were German.
+const OLD_TEXT: &[(&str, &str)] = &[
+    ("geschaetzt (Pantone-Faecher + PTFE)", "Estimated with a color fan and neutral gray"), ("Aus Pantone-Fächer, über", "From a color fan, transferred via"), (" übertragen (", " ("),
+    ("Neutralgrau als Weißbezug", "neutral gray as white reference"), ("Berechnet aus ICC-Profil und Eichung von", "Computed from the ICC profile and the calibration of"),
+    ("Vorhersage aus dem ICC-Profil (absolut farbmetrisch)", "Predicted from the ICC profile (absolute colorimetric)"), (", noch nicht nachgemessen", ", not yet measured"),
+    ("Am ColorChecker Passport gemessen", "Measured against a ColorChecker Passport"), ("Graufelder am PTFE gemessen", "gray patches measured against neutral gray"), ("Graufelder am Neutralgrau gemessen", "gray patches measured against neutral gray"),
+    ("Gelbgruen", "Yellow-green"), ("Hellblau", "Light blue"), ("Haut hell", "Light skin"), ("Haut dunkel", "Dark skin"), ("Haut mittel", "Medium skin"), ("Tuerkis", "Turquoise"), ("Violett", "Violet"), ("Himmel", "Sky"),
+    ("Laub", "Foliage"), ("Braun", "Brown"), ("Rosa", "Pink"), ("Rot", "Red"), ("Gelb", "Yellow"), ("Gruen", "Green"), ("Blau", "Blue"), ("Weiss 95", "White 95"), ("Grau ", "Gray "),
+    ("kein Druckprofil", "no printer profile"), ("Testwerte", "Test values"), ("PTFE", "neutral gray"),
+];
+// kept apart because Windows ignores upper and lower case
+const OLD_LIBRARY: &[(&str, &str)] = &[("eichfotos", "calibration-photos"), ("profile", "profiles"), ("einstellungen.json", "settings.json"), ("zuordnung.json", "scenes.json"), ("protokoll.txt", "log.txt"), ("abgleich-ordner.txt", "backup-folder.txt")];
+const OLD_BACKUP: &[(&str, &str)] = &[("Eichfotos", PHOTOS), ("Kameraprofile", PROFILES), ("Einstellungen", STATE)];
+impl Chart {
+    fn english(mut self) -> Chart {
+        let t = |s: &str| OLD_TEXT.iter().fold(s.to_string(), |s, (a, b)| s.replace(a, b));
+        self.reference = t(&self.reference);
+        self.patches.iter_mut().for_each(|p| p.name = t(&p.name));
+        self
+    }
+}
+/// Gives files and folders from versions before 1.0 their current names. Nothing is overwritten.
+fn rename_old(dir: &Path, names: &[(&str, &str)]) {
+    for (a, b) in names {
+        let (a, b) = (dir.join(a), dir.join(b));
+        if a.exists() && !b.exists() {
+            let _ = std::fs::rename(a, b);
+        }
+    }
+}
+/// Brings the library and the texts of its charts up to date.
+pub fn upgrade_library() {
+    if home().exists() {
+        rename_old(&home(), OLD_LIBRARY);
+    }
 }
 pub fn label(serial: u32) -> String {
     if serial == PASSPORT {
@@ -85,44 +117,64 @@ pub fn label(serial: u32) -> String {
     format!("FT-{serial:04}")
 }
 
-/// Kopie des Fotos, mit dem ein Chart geeicht wurde: „eichfotos/FT-0002 DSC_0522.NEF“.
+/// Copy of the photo a chart was calibrated with: "calibration-photos/FT-0002 IMG_0001.NEF".
 pub fn gauge_photo(serial: u32) -> Option<PathBuf> {
     let pre = format!("{} ", label(serial));
-    std::fs::read_dir(home().join("eichfotos")).ok()?.flatten().map(|e| e.path()).find(|p| {
+    std::fs::read_dir(home().join("calibration-photos")).ok()?.flatten().map(|e| e.path()).find(|p| {
         let raw = p.extension().is_some_and(|x| crate::scene::RAW_EXT.iter().any(|r| x.eq_ignore_ascii_case(r)));
         raw && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&pre))
     })
 }
-/// Dateiname des Fotos ohne die vorangestellte Chartnummer der Kopie.
+/// File name of the photo without the chart number in front of the copy.
 pub fn photo_name(p: &Path) -> String {
     let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match n.split_once(' ') {
-        Some((a, b)) if p.parent() == Some(&home().join("eichfotos")) && a.starts_with("FT-") => b.into(),
+        Some((a, b)) if p.parent() == Some(&home().join("calibration-photos")) && a.starts_with("FT-") => b.into(),
         _ => n,
     }
 }
-/// Behält das Eichfoto auf diesem Rechner. Die Kopie der vorigen Eichung dieses Charts wird ersetzt.
+/// Keeps the calibration photo on this computer. The copy from this chart's previous calibration is replaced.
 pub fn keep_photo(serial: u32, from: &Path) -> Result<(), String> {
-    let (dir, old) = (home().join("eichfotos"), gauge_photo(serial));
+    let (dir, old) = (home().join("calibration-photos"), gauge_photo(serial));
     let to = dir.join(format!("{} {}", label(serial), photo_name(from)));
     if to == from {
         return Ok(());
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = to.with_extension("teil");
+    let tmp = to.with_extension("part");
     std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, &to)).map_err(|e| e.to_string())?;
     if let Some(o) = old.filter(|o| *o != to) {
         let _ = std::fs::remove_file(o);
     }
     Ok(())
 }
-/// Daten liegen sichtbar im Dokumente-Ordner (überschreibbar mit FARBTREU_HOME).
+/// The library folder: FARBTREU_HOME, else the location chosen at first start, else Documents/Farbtreu.
 pub fn home() -> PathBuf {
-    std::env::var_os("FARBTREU_HOME").map(PathBuf::from).unwrap_or_else(|| dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default().join("Farbtreu"))
+    let chosen = || std::fs::read_to_string(location_file()?).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.is_absolute());
+    std::env::var_os("FARBTREU_HOME").map(PathBuf::from).or_else(chosen).unwrap_or_else(|| dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default().join("Farbtreu"))
+}
+/// Remembers the location chosen at first start, outside the library itself.
+fn location_file() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Farbtreu").join("library.txt"))
+}
+/// The library folder for a folder picked by the user: the folder itself if it is empty or already a library, else a subfolder.
+pub fn library_in(dir: &Path) -> PathBuf {
+    let own = dir.file_name().is_some_and(|n| n == "Farbtreu") || dir.join("charts").is_dir() || entries(dir).next().is_none();
+    if own { dir.into() } else { dir.join("Farbtreu") }
+}
+/// Creates the library in `dir` and remembers the location.
+pub fn set_home(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir.join("charts"))?;
+    if std::env::var_os("FARBTREU_HOME").is_none() {
+        let f = location_file().ok_or_else(|| std::io::Error::other("no settings folder"))?;
+        f.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        std::fs::write(f, dir.display().to_string())?;
+    }
+    Ok(())
 }
 impl Chart {
-    /// Bestes Feld für die Weißabgleich-Pipette: kleinste größte Abweichung unter den mittleren Graufeldern.
-    /// Weiß 95 frisst zu leicht aus, Grau 20 ist zu dunkel. Liefert Feldnummer und Abweichung in Prozent.
+    /// Best patch for the white balance eyedropper: smallest maximum deviation among the middle gray patches.
+    /// White 95 clips too easily, gray 20 is too dark. Returns the patch index and the deviation in percent.
     pub fn neutral_field(&self) -> Option<(usize, f64)> {
         (19..23)
             .filter_map(|i| Some((i, self.gray.get(&self.patches.get(i)?.id)?.iter().map(|v| (v - 1.0).abs() * 100.0).fold(0.0, f64::max))))
@@ -145,10 +197,10 @@ pub fn load_all() -> Result<Vec<Chart>, String> {
         if p.extension().is_some_and(|x| x == "json") {
             let c: Chart = std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())).map_err(|e| format!("{}: {e}", p.display()))?;
             if c.patches.len() != 24 {
-                return Err(format!("{}: 24 Felder erwartet", p.display()));
+                return Err(format!("{}: expected 24 patches", p.display()));
             }
             if c.serial != PASSPORT {
-                v.push(c);
+                v.push(c.english());
             }
         }
     }
@@ -156,9 +208,9 @@ pub fn load_all() -> Result<Vec<Chart>, String> {
     Ok(v)
 }
 
-// ---------- Abgleich ----------
+// ---------- backup ----------
 fn sync_file() -> PathBuf {
-    home().join("abgleich-ordner.txt")
+    home().join("backup-folder.txt")
 }
 pub fn sync_dir() -> Option<PathBuf> {
     std::fs::read_to_string(sync_file()).ok().map(|s| PathBuf::from(s.trim())).filter(|p| !p.as_os_str().is_empty())
@@ -168,10 +220,10 @@ pub fn set_sync_dir(p: Option<&Path>) -> std::io::Result<()> {
     std::fs::write(sync_file(), p.map_or(String::new(), |p| p.display().to_string()))
 }
 const SHARED: &str = "Farbtreu Charts";
-// Unterordner der Sicherung
-const PHOTOS: &str = "Eichfotos";
-const PROFILES: &str = "Kameraprofile";
-const STATE: &str = "Einstellungen";
+// subfolders of the backup
+const PHOTOS: &str = "Calibration photos";
+const PROFILES: &str = "Camera profiles";
+const STATE: &str = "Settings";
 fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
 }
@@ -181,8 +233,8 @@ fn folders(dir: &Path) -> Vec<PathBuf> {
 fn files_below(dir: &Path, depth: usize) -> Vec<PathBuf> {
     entries(dir).flat_map(|p| if !p.is_dir() { vec![p] } else if depth > 0 { files_below(&p, depth - 1) } else { vec![] }).collect()
 }
-/// Kopiert `a` nach `b`, wenn `b` fehlt oder älter ist. Vergleicht nur Größe und Datum, damit Dateien,
-/// die nur in der Cloud liegen, nicht geladen werden müssen.
+/// Copies `a` to `b` if `b` is missing or older. Compares only the dates, so that files which
+/// exist only in the cloud do not have to be downloaded.
 fn copy_newer(a: &Path, b: &Path) -> std::io::Result<bool> {
     let m = std::fs::metadata(a)?;
     if let Ok(n) = std::fs::metadata(b) {
@@ -193,25 +245,27 @@ fn copy_newer(a: &Path, b: &Path) -> std::io::Result<bool> {
     b.parent().map_or(Ok(()), std::fs::create_dir_all)?;
     copy_dated(a, b).map(|()| true)
 }
-/// Sichert Eichfotos, Kameraprofile und Einstellungen neben den Charts und holt, was hier fehlt.
-/// Am Sicherungsort wird nichts gelöscht.
+/// Backs up calibration photos, camera profiles and settings next to the charts and fetches what is missing here.
+/// Nothing is deleted in the backup.
 fn backup(there: &Path) -> std::io::Result<(usize, usize)> {
     let (mut got, mut put) = (0, 0);
     let name = |p: &Path| p.file_name().unwrap_or_default().to_os_string();
     let is = |p: &Path, x: &str| p.extension().is_some_and(|e| e == x);
-    // Eichfotos: je Chart gilt das hiesige, fehlt es, das jüngste aus der Sicherung
-    for p in entries(&home().join("eichfotos")).filter(|p| !is(p, "teil") && !is(p, "neu")) {
+    rename_old(there, OLD_BACKUP);
+    folders(&there.join(STATE)).iter().for_each(|d| rename_old(d, OLD_LIBRARY));
+    // calibration photos: the local one wins; if there is none, the most recent one from the backup
+    for p in entries(&home().join("calibration-photos")).filter(|p| !is(p, "part") && !is(p, "new")) {
         put += usize::from(copy_newer(&p, &there.join(PHOTOS).join(name(&p)))?);
     }
     for n in (1..=MAX_SERIAL).filter(|n| Chart::path(*n).exists() && gauge_photo(*n).is_none()) {
         let pre = format!("{} ", label(n));
-        let best = entries(&there.join(PHOTOS)).filter(|p| !is(p, "neu") && name(p).to_string_lossy().starts_with(&pre)).max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+        let best = entries(&there.join(PHOTOS)).filter(|p| !is(p, "new") && name(p).to_string_lossy().starts_with(&pre)).max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
         if let Some(p) = best {
-            got += usize::from(copy_newer(&p, &home().join("eichfotos").join(name(&p)))?);
+            got += usize::from(copy_newer(&p, &home().join("calibration-photos").join(name(&p)))?);
         }
     }
-    // Kameraprofile in beide Richtungen; geholte gleich so ablegen, dass das Raw-Programm sie findet
-    let own = home().join("profile");
+    // camera profiles in both directions; fetched ones are also installed where the raw editor finds them
+    let own = home().join("profiles");
     for p in entries(&own).filter(|p| is(p, "dcp")) {
         put += usize::from(copy_newer(&p, &there.join(PROFILES).join(name(&p)))?);
     }
@@ -221,9 +275,9 @@ fn backup(there: &Path) -> std::io::Result<(usize, usize)> {
             got += 1;
         }
     }
-    // Einstellungen gehören zum Rechner: nur sichern, je Rechner ein Ordner
-    let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| if cfg!(target_os = "macos") { "Mac" } else { "Rechner" }.into());
-    for f in ["einstellungen.json", "zuordnung.json", "protokoll.txt"] {
+    // settings belong to the computer: backup only, one folder per computer
+    let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| if cfg!(target_os = "macos") { "Mac" } else { "Computer" }.into());
+    for f in ["settings.json", "scenes.json", "log.txt"] {
         let p = home().join(f);
         if p.exists() {
             copy_newer(&p, &there.join(STATE).join(&pc).join(f))?;
@@ -237,16 +291,16 @@ fn is_chart_file(p: &Path) -> bool {
 fn chart_files(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_chart_file(p)).collect()
 }
-/// Der Ordner mit den Chart-Dateien selbst: `dir`, falls er es schon ist, sonst der Unterordner darin.
+/// The folder that holds the chart files: `dir` if it already is that folder, otherwise the subfolder in it.
 pub fn shared_dir(dir: &Path) -> PathBuf {
     if dir.file_name().is_some_and(|n| n == SHARED) || !chart_files(dir).is_empty() { dir.into() } else { dir.join(SHARED) }
 }
-/// Verschiebt den Abgleich-Ordner nach `parent`. Der alte wird erst geleert, wenn am neuen Ort alles liegt.
+/// Moves the backup folder to `parent`. The old one is only emptied once everything is at the new place.
 pub fn move_shared(from: &Path, parent: &Path) -> Result<PathBuf, String> {
     let to = shared_dir(parent);
-    let io = |e: std::io::Error| format!("Verschieben: {e}");
+    let io = |e: std::io::Error| format!("Move: {e}");
     if to == from || to.starts_with(from) {
-        return Err("Der Ordner liegt schon dort".into());
+        return Err("The folder is already there".into());
     }
     sync(from)?;
     if !to.exists() && std::fs::rename(from, &to).is_ok() {
@@ -261,21 +315,21 @@ pub fn move_shared(from: &Path, parent: &Path) -> Result<PathBuf, String> {
             q.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| copy_dated(p, &q)).map_err(io)?;
         }
     }
-    // Was am Ziel anders ist, bleibt am alten Ort liegen
+    // whatever differs at the destination stays at the old place
     for p in old {
         let q = to.join(p.strip_prefix(from).unwrap_or(&p));
         if std::fs::read(&p).ok().is_some_and(|b| std::fs::read(&q).ok() == Some(b)) {
             std::fs::remove_file(&p).map_err(io)?;
         }
     }
-    // löscht nur leere Ordner
+    // removes empty folders only
     for d in [PHOTOS, PROFILES, STATE].iter().flat_map(|n| folders(&from.join(n)).into_iter().chain([from.join(n)])) {
         let _ = std::fs::remove_dir(d);
     }
     let _ = std::fs::remove_dir(from);
     Ok(to)
 }
-/// Sucht einen außerhalb der App verschobenen Abgleich-Ordner in der Nähe des alten Orts.
+/// Looks near the old place for a backup folder that was moved outside the app.
 pub fn find_shared(old: &Path) -> Option<PathBuf> {
     let near = old.ancestors().skip(1).find(|p| p.is_dir())?;
     let root = near.parent().filter(|p| p.parent().is_some()).unwrap_or(near);
@@ -297,30 +351,30 @@ fn parse(p: &Path) -> Result<(Vec<u8>, Chart), String> {
     let b = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
     let c: Chart = serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", p.display()))?;
     if c.patches.len() != 24 || !(1..=MAX_SERIAL).contains(&c.serial) {
-        return Err(format!("{}: keine gültige Chart-Datei", p.display()));
+        return Err(format!("{}: not a valid chart file", p.display()));
     }
     Ok((b, c))
 }
 fn copy_dated(a: &Path, b: &Path) -> std::io::Result<()> {
-    // erst daneben schreiben: Ein abgebrochener Abgleich hinterlässt keine halbe Datei
-    let t = b.with_extension("neu");
+    // write next to it first: an interrupted copy leaves no partial file behind
+    let t = b.with_extension("new");
     std::fs::write(&t, std::fs::read(a)?)?;
     std::fs::File::options().write(true).open(&t)?.set_modified(std::fs::metadata(a)?.modified()?)?;
     std::fs::rename(t, b)
 }
-/// Gleicht die Chart-Dateien in beide Richtungen ab. Die neuere gilt, die ältere bleibt als .bak liegen, gelöscht wird nichts.
-/// Liefert (geholt, abgelegt).
+/// Syncs the chart files in both directions. The newer one wins, the older one stays as .bak, nothing is deleted.
+/// Returns (fetched, stored).
 pub fn sync(dir: &Path) -> Result<(usize, usize), String> {
-    // Start, Eichung und Übertragen können sich überschneiden
+    // start-up, calibration and transfer may overlap
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    // `dir` darf der Ordner selbst sein oder der, in dem er liegen soll
+    // `dir` may be the folder itself or the one that should contain it
     let there = shared_dir(dir);
     if !dir.is_dir() {
-        return Err(format!("Abgleich-Ordner nicht erreichbar: {}", dir.display()));
+        return Err(format!("Backup folder not reachable: {}", dir.display()));
     }
     let here = home().join("charts");
-    let io = |e: std::io::Error| format!("Abgleich: {e}");
+    let io = |e: std::io::Error| format!("Backup: {e}");
     std::fs::create_dir_all(&there).and_then(|()| std::fs::create_dir_all(&here)).map_err(io)?;
     let (mut got, mut put) = (0, 0);
     for n in 1..=MAX_SERIAL {
@@ -339,7 +393,7 @@ pub fn sync(dir: &Path) -> Result<(usize, usize), String> {
             }
         };
         if parse(from)?.1.serial != n {
-            return Err(format!("{}: Nummer passt nicht zum Dateinamen", from.display()));
+            return Err(format!("{}: the serial number does not match the file name", from.display()));
         }
         if to.exists() {
             std::fs::copy(to, to.with_extension("json.bak")).map_err(io)?;
@@ -350,12 +404,13 @@ pub fn sync(dir: &Path) -> Result<(usize, usize), String> {
     let (g, p) = backup(&there).map_err(io)?;
     Ok((got + g, put + p))
 }
-/// Übernimmt eine einzelne Chart-Datei. Eine vorhandene andere Eichung wird nicht ersetzt.
+/// Imports a single chart file. An existing, different calibration is not replaced.
 pub fn import(p: &Path) -> Result<Chart, String> {
     let (b, c) = parse(p)?;
+    let c = c.english();
     let to = Chart::path(c.serial);
     if to.exists() && std::fs::read(&to).ok().as_deref() != Some(&b[..]) {
-        return Err(format!("{} gibt es schon mit anderen Werten, nicht importiert", label(c.serial)));
+        return Err(format!("{} already exists with different values, not imported", label(c.serial)));
     }
     c.save()?;
     Ok(c)
@@ -363,13 +418,13 @@ pub fn import(p: &Path) -> Result<Chart, String> {
 
 pub struct Rendered {
     pub rgb: image::RgbImage,
-    /// `None` bei der Graukarte
+    /// `None` for the gray card
     pub chart: Option<Chart>,
-    /// Name, Soll, erwarteter Druck
+    /// Name, target, expected print
     pub expect: Vec<(String, V3, V3)>,
 }
-/// Sucht die Geraetefarbe, deren Druck `target` am naechsten kommt.
-/// `err`: am letzten Druck gemessener Fehler des Profils (gemessen minus Vorhersage).
+/// Finds the device color whose print comes closest to `target`.
+/// `err`: error of the profile measured on the last print (measured minus predicted).
 fn search(predict: &dyn Fn([u8; 3]) -> Result<V3, String>, start: [u8; 3], target: V3, err: V3) -> Result<([u8; 3], V3), String> {
     let cost = |l: V3| (0..3).map(|k| (l[k] + err[k] - target[k]).powi(2) * if k == 0 { 1.0 } else { 2.25 }).sum::<f64>();
     let (mut c, mut best) = (start, predict(start)?);
@@ -391,17 +446,17 @@ fn search(predict: &dyn Fn([u8; 3]) -> Result<V3, String>, start: [u8; 3], targe
     }
     Ok((c, std::array::from_fn(|k| best[k] + err[k])))
 }
-/// Zeichnet das Chart in Geraetefarben (Profil eingerechnet) und sagt die Druckfarben voraus.
-/// `base`: geeichter frueherer Druck, dessen gemessene Fehler vorab ausgeglichen werden.
-/// `card`: statt des Charts eine einfarbige, neutrale Graukarte.
+/// Draws the chart in device colors (profile applied) and predicts the printed colors.
+/// `base`: an earlier, calibrated print whose measured errors are compensated in advance.
+/// `card`: a plain neutral gray card instead of the chart.
 pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&Chart>, card: bool) -> Result<Rendered, String> {
     if !(1..=MAX_SERIAL).contains(&serial) {
-        return Err(format!("Seriennummer muss 1 bis {MAX_SERIAL} sein"));
+        return Err(format!("The serial number must be between 1 and {MAX_SERIAL}"));
     }
-    let err = |e: craft_cms::CmsError| format!("ICC-Profil: {e}");
+    let err = |e: craft_cms::CmsError| format!("ICC profile: {e}");
     let prof = Profile::parse(&std::fs::read(icc).map_err(|e| format!("{}: {e}", icc.display()))?).map_err(err)?;
     if prof.color_space != craft_cms::ColorSpace::Rgb {
-        return Err("Das ICC-Profil muss ein RGB-Druckerprofil sein".into());
+        return Err("The ICC profile must be an RGB printer profile".into());
     }
     let lab = Builtin::LabD50.profile();
     let out = Transform::new(lab, &prof, Intent::RelativeColorimetric, false).map_err(err)?;
@@ -412,7 +467,7 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
         Ok(o.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
     };
     let white = prof.media_white();
-    // Vorhersage absolut farbmetrisch: Papierfarbe gehoert zur Druckfarbe
+    // absolute colorimetric prediction: the paper color is part of the printed color
     let predict = |c: [u8; 3]| -> Result<V3, String> {
         let mut l = [0f32; 3];
         back.eval(&c.map(|v| f32::from(v) / 255.0), &mut l).map_err(err)?;
@@ -421,12 +476,12 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
     };
     let mut errs: Vec<V3> = vec![];
     if let Some(b) = base {
-        for (i, (_, soll)) in COLORS.iter().enumerate() {
-            let p = predict(match b.device.get(i) { Some(d) => *d, None => dev(*soll)? })?;
+        for (i, (_, want)) in COLORS.iter().enumerate() {
+            let p = predict(match b.device.get(i) { Some(d) => *d, None => dev(*want)? })?;
             errs.push(std::array::from_fn(|k| b.patches[i].lab[k] - p[k]));
         }
     }
-    // Fehler bei Grau: zwischen den sechs Graufeldern nach Helligkeit interpoliert
+    // error for gray: interpolated by lightness between the six gray patches
     let gray_err = |l: f64| -> V3 {
         let Some(b) = base else { return [0.0; 3] };
         let mut g: Vec<(f64, V3)> = (18..24).map(|i| (b.patches[i].lab[0], errs[i])).collect();
@@ -435,10 +490,10 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
         let t = ((l - g[i - 1].0) / (g[i].0 - g[i - 1].0).max(1e-6)).clamp(0.0, 1.0);
         std::array::from_fn(|k| g[i - 1].1[k] * (1.0 - t) + g[i].1[k] * t)
     };
-    // ohne Eichung: unveraendert ueber das Profil (relativ farbmetrisch)
-    let solve = |soll: V3, e: V3| -> Result<([u8; 3], V3), String> {
-        let c = dev(soll)?;
-        if base.is_some() { search(&predict, c, soll, e) } else { Ok((c, predict(c)?)) }
+    // without calibration: straight through the profile (relative colorimetric)
+    let solve = |want: V3, e: V3| -> Result<([u8; 3], V3), String> {
+        let c = dev(want)?;
+        if base.is_some() { search(&predict, c, want, e) } else { Ok((c, predict(c)?)) }
     };
     if card {
         const L: V3 = [65.0, 0.0, 0.0];
@@ -449,8 +504,8 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
                 im.put_pixel(x as u32, y as u32, image::Rgb(c));
             }
         }
-        text(&mut im, "Graukarte neutral  L 65", (E + 20) as f64, (H - E - 40) as f64, 26.0, false);
-        return Ok(Rendered { rgb: im, chart: None, expect: vec![("Graukarte".into(), L, lab)] });
+        text(&mut im, "Gray card, neutral  L 65", (E + 20) as f64, (H - E - 40) as f64, 26.0, false);
+        return Ok(Rendered { rgb: im, chart: None, expect: vec![("Gray card".into(), L, lab)] });
     }
     let mut im = image::RgbImage::from_pixel(B as u32, H as u32, image::Rgb([255; 3]));
     let mut rect = |x: usize, y: usize, w: usize, h: usize, c: [u8; 3]| {
@@ -480,26 +535,25 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
         rect(HB - 1, y, 2, 60, [0; 3]);
     }
     let (mut patches, mut device, mut expect) = (vec![], vec![], vec![]);
-    for (i, (p, (n, soll))) in positions().iter().zip(COLORS).enumerate() {
-        let (c, abs) = solve(soll, if i >= 18 { gray_err(soll[0]) } else { errs.get(i).copied().unwrap_or_default() })?;
+    for (i, (p, (n, want))) in positions().iter().zip(COLORS).enumerate() {
+        let (c, abs) = solve(want, if i >= 18 { gray_err(want[0]) } else { errs.get(i).copied().unwrap_or_default() })?;
         device.push(c);
-        expect.push((format!("{}{} {n}", ["A", "B", "C", "D"][i / 6], i % 6 + 1), soll, abs));
+        expect.push((format!("{}{} {n}", ["A", "B", "C", "D"][i / 6], i % 6 + 1), want, abs));
         rect(p[0] as usize - 83, p[1] as usize - 83, PATCH, PATCH, c);
         patches.push(Patch { id: format!("{}{}", ["A", "B", "C", "D"][i / 6], i % 6 + 1), name: n.into(), lab: abs.map(|v| (v * 100.0).round() / 100.0) });
     }
     for (p, q) in positions().iter().zip(&patches) {
         text(&mut im, &format!("{} {}", q.id, q.name), p[0] - 83.0, p[1] + 86.0, 28.0, false);
     }
-    for (s, t) in ["LINKS", "RECHTS"].into_iter().enumerate() {
+    for (s, t) in ["LEFT", "RIGHT"].into_iter().enumerate() {
         text(&mut im, t, (s * HB + HB / 2) as f64, (E + M / 2 - 17) as f64, 34.0, true);
         text(&mut im, &label(serial), (s * HB + HB / 2) as f64, (H - E - M / 2 - 21) as f64, 42.0, true);
     }
     let created = today();
-    let chart = Chart { serial, name: name.into(), printer: printer.into(), profile: icc.file_name().unwrap_or_default().to_string_lossy().into(), created, reference: base.map_or("Vorhersage aus dem ICC-Profil (absolut farbmetrisch)".into(), |b| format!("Berechnet aus ICC-Profil und Eichung von {}, noch nicht nachgemessen", label(b.serial))), patches, gray: BTreeMap::new(), device };
+    let chart = Chart { serial, name: name.into(), printer: printer.into(), profile: icc.file_name().unwrap_or_default().to_string_lossy().into(), created, reference: base.map_or("Predicted from the ICC profile (absolute colorimetric)".into(), |b| format!("Computed from the ICC profile and the calibration of {}, not yet measured", label(b.serial))), patches, gray: BTreeMap::new(), device };
     Ok(Rendered { rgb: sharpen(&im), chart: Some(chart), expect })
 }
 fn text(im: &mut image::RgbImage, s: &str, x: f64, y: f64, size: f32, center: bool) {
-    let s = &nice(s);
     use ab_glyph::{Font, FontRef, ScaleFont};
     let Ok(f) = FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT) else { return };
     let f = f.as_scaled(size);
@@ -514,7 +568,7 @@ fn text(im: &mut image::RgbImage, s: &str, x: f64, y: f64, size: f32, center: bo
             o.draw(|i, j, a| {
                 let (u, v) = (b.min.x as i32 + i as i32, b.min.y as i32 + j as i32);
                 if u >= 0 && v >= 0 && (u as usize) < B && (v as usize) < H {
-                    // duenne Schrift etwas kraeftigen
+                    // thicken the thin font slightly
                     let a = (a * 1.6).min(1.0);
                     let p = im.get_pixel_mut(u as u32, v as u32);
                     p.0 = p.0.map(|q| (f32::from(q) * (1.0 - a) + 255.0 * a) as u8);
@@ -523,7 +577,7 @@ fn text(im: &mut image::RgbImage, s: &str, x: f64, y: f64, size: f32, center: bo
         }
     }
 }
-/// Kanten vorschaerfen, weil der Thermosublimationsdruck weich zeichnet. Flaechen bleiben unveraendert.
+/// Pre-sharpens edges because dye-sublimation printing is soft. Plain areas stay unchanged.
 fn sharpen(im: &image::RgbImage) -> image::RgbImage {
     let blur = image::imageops::blur(im, 1.5);
     let mut out = im.clone();
@@ -540,18 +594,17 @@ fn sharpen(im: &image::RgbImage) -> image::RgbImage {
 pub fn save_png(im: &image::RgbImage, p: &Path) -> Result<(), String> {
     im.save_with_format(p, image::ImageFormat::Png).map_err(|e| e.to_string())
 }
-/// Heutiges Datum (UTC) als JJJJ-MM-TT.
+/// Today's date (UTC) as YYYY-MM-DD.
 pub fn today() -> String {
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) as i64;
     date(d)
 }
-/// Tage seit 1970 -> JJJJ-MM-TT
-/// 2026-12-25 -> 25.12.2026
-pub fn date_de(s: &str) -> String {
-    match s.split('-').collect::<Vec<_>>()[..] {
-        [y, m, d] => format!("{d}.{m}.{y}"),
-        _ => s.into(),
-    }
+/// Days since 1970 -> YYYY-MM-DD
+/// Days since 1970 -> "25 Dec"
+pub fn day(days: i64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let d = date(days);
+    format!("{} {}", d[8..].trim_start_matches('0'), MONTHS[d[5..7].parse::<usize>().map_or(0, |m| m - 1)])
 }
 pub fn date(days: i64) -> String {
     let z = days + 719_468;
@@ -564,7 +617,7 @@ pub fn date(days: i64) -> String {
     format!("{:04}-{m:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), doy - (153 * mp + 2) / 5 + 1)
 }
 
-// ---------- Druck: 1:1, ohne weiteres Farbmanagement ----------
+// ---------- printing: 1:1, no further color management ----------
 #[cfg(windows)]
 pub mod printing {
     use craft_winprint_gdi as gdi;
@@ -584,7 +637,7 @@ pub mod printing {
         if !printer.to_uppercase().contains("SELPHY") {
             return Ok(d);
         }
-        // Selphy: Postkarte (Formular 43), Hochformat
+        // Selphy: postcard (form 43), portrait
         let mut b = d.as_bytes().to_vec();
         let f = u32::from_le_bytes([b[72], b[73], b[74], b[75]]) | 3;
         b[72..76].copy_from_slice(&f.to_le_bytes());
@@ -600,15 +653,15 @@ pub mod printing {
         let page = gdi::page(printer, Some(&set)).map_err(|e| e.to_string())?;
         let up = image::imageops::rotate270(im);
         let (w, h) = (f64::from(up.width()) * 0.24, f64::from(up.height()) * 0.24);
-        // 3 mm Toleranz: die Postkarte ist 100 x 148 mm, der aeussere Rand des Charts ist weiss
+        // 3 mm tolerance: the postcard is 100 x 148 mm and the outer margin of the chart is white
         if page.paper.0 < w - 8.5 || page.paper.1 < h - 8.5 {
-            return Err(format!("Papier zu klein: {:.0} x {:.0} mm eingestellt, 100 x 148 mm hochkant nötig", page.paper.0 * 0.3528, page.paper.1 * 0.3528));
+            return Err(format!("Paper too small: {:.0} x {:.0} mm is set, 100 x 148 mm portrait is needed", page.paper.0 * 0.3528, page.paper.1 * 0.3528));
         }
         let at = |p: f64, s: f64| if p > s + 15.0 { (p - s) / 2.0 } else { 0.0 };
         let job = gdi::Job { printer, settings: Some(&set), title, output_file: None, copies: 1, color_policy: gdi::ColorPolicy::ApplicationManaged, primitives: &[] };
         let img = gdi::RgbImage { width: up.width(), height: up.height(), data: up.as_raw() };
         let r = gdi::print(&job, &img, (at(page.paper.0, w), at(page.paper.1, h), w, h)).map_err(|e| e.to_string())?;
-        Ok(format!("Gesendet mit {} dpi", r.dpi.0))
+        Ok(format!("Sent at {} dpi", r.dpi.0))
     }
 }
 #[cfg(not(windows))]
@@ -620,7 +673,7 @@ pub mod printing {
         Command::new("lpstat").arg("-e").output().map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_owned).collect()).unwrap_or_default()
     }
     pub fn dialog(_: &str, _: Option<&Settings>) -> Result<Option<Settings>, String> {
-        Err("Papier und Ränder in den Systemeinstellungen des Druckers wählen".into())
+        Err("Choose paper and margins in the printer's system settings".into())
     }
     pub fn print(printer: &str, _: Option<&Settings>, im: &image::RgbImage, title: &str) -> Result<String, String> {
         let p = std::env::temp_dir().join(format!("{title}.png"));

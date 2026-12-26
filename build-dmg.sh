@@ -1,11 +1,11 @@
 #!/bin/bash
-# Baut Farbtreu.dmg für Apple Silicon und Intel. Aufruf im Terminal: bash dmg-bauen.sh
+# Builds Farbtreu.dmg for Apple Silicon and Intel. Run in Terminal: bash build-dmg.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-[ "$(uname)" = Darwin ] || { echo "Dieses Skript läuft nur auf einem Mac."; exit 1; }
-xcode-select -p >/dev/null 2>&1 || { echo "Es fehlen Apples Entwicklerwerkzeuge. Bitte 'xcode-select --install' ausführen, danach dieses Skript erneut starten."; exit 1; }
+[ "$(uname)" = Darwin ] || { echo "This script only runs on a Mac."; exit 1; }
+xcode-select -p >/dev/null 2>&1 || { echo "Apple's developer tools are missing. Run 'xcode-select --install', then start this script again."; exit 1; }
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-command -v rustup >/dev/null || { echo "Es fehlt Rust. Bitte nach der Anleitung auf https://rustup.rs installieren, danach dieses Skript erneut starten."; exit 1; }
+command -v rustup >/dev/null || { echo "Rust is missing. Install it as described on https://rustup.rs, then start this script again."; exit 1; }
 
 export MACOSX_DEPLOYMENT_TARGET=11.0
 V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -21,7 +21,7 @@ done
 cp "$W/farbtreu.iconset/icon_32x32.png" "$W/farbtreu.iconset/icon_16x16@2x.png"
 cp "$W/farbtreu.iconset/icon_256x256.png" "$W/farbtreu.iconset/icon_128x128@2x.png"
 iconutil -c icns -o "$A/Resources/farbtreu.icns" "$W/farbtreu.iconset"
-cp LICENSE DRITTLIZENZEN.txt "$A/Resources/"
+cp LICENSE THIRD-PARTY-LICENSES.txt "$A/Resources/"
 cat > "$A/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -35,12 +35,12 @@ cat > "$A/Info.plist" <<P
 <key>CFBundleVersion</key><string>$V</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSDocumentsFolderUsageDescription</key><string>Farbtreu speichert Charts, Eichfotos und Einstellungen in Dokumente/Farbtreu.</string>
-<key>NSRemovableVolumesUsageDescription</key><string>Farbtreu liest die Fotos von der Speicherkarte.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Farbtreu stores charts, calibration photos and settings in Documents/Farbtreu.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Farbtreu reads the photos on the memory card.</string>
 </dict></plist>
 P
 plutil -lint "$A/Info.plist" >/dev/null
 codesign --force --deep -s - "$W/dmg/Farbtreu.app"
 ln -s /Applications "$W/dmg/Applications"
 hdiutil create -volname "Farbtreu $V" -srcfolder "$W/dmg" -ov -format UDZO "Farbtreu $V.dmg"
-echo; echo "Fertig: $(pwd)/Farbtreu $V.dmg"
+echo; echo "Done: $(pwd)/Farbtreu $V.dmg"

@@ -2,7 +2,7 @@
 name = "farbtreu"
 version = "1.0.0"
 edition = "2024"
-description = "Farbkorrektur per Testchart vor dem Raw-Import"
+description = "Color correction for RAW photos with a test chart you print yourself"
 license = "MIT"
 readme = "README.md"
 publish = false

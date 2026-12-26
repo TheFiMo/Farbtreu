@@ -1,4 +1,4 @@
-/// ArUco DICT_4X4_250 (OpenCV, Apache-2.0): 16 Bit je Marker, zeilenweise, 1 = weiss.
+/// ArUco DICT_4X4_250 (OpenCV, Apache-2.0): 16 bits per marker, row by row, 1 = white.
 pub const MARKER: [u16; 250] = [
     46386, 3994, 13101, 39238, 21662, 31181, 40494, 50418, 65242, 53078, 63889, 4519,
     3767, 10767, 9393, 9790, 18021, 26112, 27742, 30383, 34443, 45099, 52437, 56706,

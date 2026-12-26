@@ -1,14 +1,14 @@
 {
  "serial": 1,
- "name": "Testchart",
+ "name": "Test chart",
  "printer": "Canon SELPHY CP1500",
  "profile": "Canon_Selphy_CP1500.icc",
  "created": "2026-12-25",
- "reference": "Testwerte für die automatischen Tests",
+ "reference": "Test values for the automated tests",
  "patches": [
   {
    "id": "A1",
-   "name": "Rot",
+   "name": "Red",
    "lab": [
     41.2,
     49.2,
@@ -17,7 +17,7 @@
   },
   {
    "id": "A2",
-   "name": "Gelb",
+   "name": "Yellow",
    "lab": [
     77.8,
     10.2,
@@ -44,7 +44,7 @@
   },
   {
    "id": "A5",
-   "name": "Gruen",
+   "name": "Green",
    "lab": [
     51.9,
     -26.9,
@@ -53,7 +53,7 @@
   },
   {
    "id": "A6",
-   "name": "Blau",
+   "name": "Blue",
    "lab": [
     33.5,
     8.2,
@@ -71,7 +71,7 @@
   },
   {
    "id": "B2",
-   "name": "Gelbgruen",
+   "name": "Yellow-green",
    "lab": [
     67.7,
     -19.7,
@@ -80,7 +80,7 @@
   },
   {
    "id": "B3",
-   "name": "Rosa",
+   "name": "Pink",
    "lab": [
     67.9,
     27.9,
@@ -89,7 +89,7 @@
   },
   {
    "id": "B4",
-   "name": "Violett",
+   "name": "Violet",
    "lab": [
     31.1,
     22.4,
@@ -98,7 +98,7 @@
   },
   {
    "id": "B5",
-   "name": "Tuerkis",
+   "name": "Turquoise",
    "lab": [
     67.8,
     -24.7,
@@ -107,7 +107,7 @@
   },
   {
    "id": "B6",
-   "name": "Hellblau",
+   "name": "Light blue",
    "lab": [
     70.3,
     -6.5,
@@ -116,7 +116,7 @@
   },
   {
    "id": "C1",
-   "name": "Haut hell",
+   "name": "Light skin",
    "lab": [
     73.5,
     17.0,
@@ -125,7 +125,7 @@
   },
   {
    "id": "C2",
-   "name": "Haut dunkel",
+   "name": "Dark skin",
    "lab": [
     35.8,
     12.9,
@@ -134,7 +134,7 @@
   },
   {
    "id": "C3",
-   "name": "Himmel",
+   "name": "Sky",
    "lab": [
     51.0,
     -2.6,
@@ -143,7 +143,7 @@
   },
   {
    "id": "C4",
-   "name": "Haut mittel",
+   "name": "Medium skin",
    "lab": [
     60.9,
     17.5,
@@ -152,7 +152,7 @@
   },
   {
    "id": "C5",
-   "name": "Laub",
+   "name": "Foliage",
    "lab": [
     42.2,
     -10.0,
@@ -161,7 +161,7 @@
   },
   {
    "id": "C6",
-   "name": "Braun",
+   "name": "Brown",
    "lab": [
     33.8,
     16.5,
@@ -170,7 +170,7 @@
   },
   {
    "id": "D1",
-   "name": "Weiss 95",
+   "name": "White 95",
    "lab": [
     92.2,
     1.1,
@@ -179,7 +179,7 @@
   },
   {
    "id": "D2",
-   "name": "Grau 65",
+   "name": "Gray 65",
    "lab": [
     62.2,
     1.1,
@@ -188,7 +188,7 @@
   },
   {
    "id": "D3",
-   "name": "Grau 35",
+   "name": "Gray 35",
    "lab": [
     33.6,
     1.7,
@@ -197,7 +197,7 @@
   },
   {
    "id": "D4",
-   "name": "Grau 80",
+   "name": "Gray 80",
    "lab": [
     78.0,
     1.1,
@@ -206,7 +206,7 @@
   },
   {
    "id": "D5",
-   "name": "Grau 50",
+   "name": "Gray 50",
    "lab": [
     47.4,
     2.0,
@@ -215,7 +215,7 @@
   },
   {
    "id": "D6",
-   "name": "Grau 20",
+   "name": "Gray 20",
    "lab": [
     21.0,
     2.1,

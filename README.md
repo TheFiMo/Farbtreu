@@ -1,59 +1,103 @@
 # Farbtreu
 
-**Repeatable colour for RAW photos, using a test chart you print yourself.** *(Deutsch: [README.de.md](README.de.md))*
+**Repeatable, measured color for RAW photos, using a test chart you print yourself.**
 
-Photograph the chart once per scene. Farbtreu finds it in your RAW files, measures it, works out which photos were taken in the same light, and writes white balance and a camera profile next to every photo. Lightroom Classic and Camera Raw pick them up on import. Your RAW files are never modified.
+*Farbtreu* is German for "true to color".
 
-![Checking a chart in Farbtreu](docs/bilder/pruefen.png)
+![Checking a chart in Farbtreu](docs/images/check.png)
 
-The user interface is currently **German only**.
+## Why this exists
+
+Correcting colors by hand takes time, and the result depends on the light, the screen and how tired your eyes are. Farbtreu measures instead: one photo of a chart with known colors per scene, and every photo of that scene gets the same reliable correction. Every result has a number, so you can check it.
 
 ## What it does
 
-- **Print your own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, colour managed through your printer's ICC profile. Every print has its own number and its own calibration.
-- **Or use a ColorChecker** with 24 patches (Classic, Passport, Mini; reference values from November 2014 onwards).
+Photograph the chart once per scene. Farbtreu finds it in your RAW files, measures it, works out which photos were taken in the same light, and writes white balance and a camera profile next to every photo. Lightroom Classic and Camera Raw pick them up on import. Your RAW files are never modified.
+
+- **Prints its own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, color managed through your printer's ICC profile. Every print has its own number and its own calibration.
+- **Also reads a ColorChecker** with 24 patches (Classic, Passport, Mini; reference values from November 2014 onwards).
 - **Scenes on a timeline**: photos are grouped by chart and by pauses. Drag dividers to correct the grouping.
-- **Before/after view and fit report** with ΔE2000 for every patch.
-- **Standard output**: white balance as temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your RAW converter.
+- **Before/after view and fit report** with ΔE2000 for every patch and a cross-check on patches the fit has not seen.
+- **Standard output**: temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your raw editor.
 - **Library backup** to a folder of your choice, for example in the cloud, shared between your computers.
 
 ## Install
 
 **Windows 10/11 (64-bit):** run `Farbtreu-1.0.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
-**macOS 11 or later:** build the DMG yourself with `bash dmg-bauen.sh`. The macOS version has not been tested yet.
+**macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
+
+On first start, Farbtreu asks where to keep its library and, optionally, where to back it up.
 
 ## Quick start
 
-1. **Charts → 1 Drucken**: choose your printer's ICC profile and print. Turn off all colour enhancement in the printer driver.
-2. Photograph the print next to a neutral grey reference in even daylight.
-3. **3 Eichen**: click the grey reference in that photo. The chart is now calibrated.
+1. **Charts → 1 Print**: choose your printer's ICC profile and print. Switch off all color enhancement in the printer driver.
+2. Photograph the print next to a neutral gray reference in even daylight.
+3. **3 Calibrate**: click the reference in that photo. The chart is now calibrated.
 4. Put the chart into the first photo of every scene, then shoot normally.
 5. Open the memory card in Farbtreu, check the timeline and transfer the corrections.
 6. **Restart Lightroom**, then import without a develop preset.
 
+The full guide is in the app under "Help".
+
+## The math, briefly
+
+The chart is rectified with two homographies and sampled in linear sensor data. A quadratic surface removes uneven light. A 3×3 matrix then maps camera RGB to the known colors by weighted least squares, with one hard constraint: neutral must come out exactly neutral.
+
+```math
+\min_M \sum_i w_i \,\lVert M c_i - t_i \rVert^2 \quad\text{subject to}\quad M n = y\,(1,1,1)^{\mathsf T}
+```
+
+The derivation, the white balance solver, the camera profile and the print compensation are described in **[How it works](docs/how-it-works.md)**.
+
+## The setup it was developed with
+
+| Part | Used here |
+|---|---|
+| Camera | Nikon Z5 II, 14-bit NEF |
+| Printer | Canon SELPHY CP1500, a dye-sublimation photo printer, on postcard-size paper |
+| Printer profile | An ICC profile described as made for Canon KP-36IP paper. Not included, bring your own |
+| White balance reference | White PTFE thread seal tape, folded into several layers |
+| Color reference | Printed color fan deck, photographed next to the first chart in daylight |
+
+**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better.
+
+**Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
+
 ## Accuracy: what to expect
 
-- A home-printed chart is only as good as its reference. White balance relies on your neutral grey reference. The colour patches start from the printer profile's prediction, unless you measure the print against a ColorChecker in the same photo.
-- Results are most reliable in daylight. Under artificial light, printed inks and real-world pigments can shift differently.
+- **Validation against a genuine, manufactured color chart is still pending.** So far, colors are traced to a color fan deck and neutral to PTFE tape. Treat absolute color accuracy as unproven until then.
+- The low ΔE in the screenshot comes from the calibration photo itself. It shows that the fit is consistent, not how accurate the chart is.
+- A second print, compensated with the measurements of the first, reduced the largest blue deviation of the gray patches from 8.0 % to 2.1 %, both measured in the same photo.
+- Results are most reliable in daylight. Under artificial light, dyes and real-world pigments can shift differently (metamerism).
 - Prints fade. Store them in the dark and recalibrate from time to time.
-- Developed and tested with a Nikon Z5 II and a Canon SELPHY CP1500. Other Bayer cameras (NEF, NRW, DNG, ARW, CR2, CR3, RAF, ORF, RW2) should work but are untested. Chart photos in Nikon High Efficiency (HE/HE*) are not supported.
-- ColorChecker detection has only been tested on synthetic images so far.
+- Tested with one camera and one printer. Other Bayer cameras (NEF, NRW, DNG, ARW, CR2, CR3, RAF, ORF, RW2) should work but are untested. Chart photos in Nikon High Efficiency (HE/HE*) are not supported.
+- ColorChecker detection has only been tested on synthetic images.
 
 ## Your data
 
-Everything stays on your computer. Farbtreu has no account, no telemetry and makes no network requests. The library is in `Documents/Farbtreu`. Uninstalling does not touch it.
+Everything stays on your computer. Farbtreu has no account, no telemetry and makes no network requests. Uninstalling does not touch the library. It contains:
+
+| Item | Content |
+|---|---|
+| `charts/` | one file per chart with color values and calibration |
+| `calibration-photos/` | copy of the photo each chart was calibrated with (about 30 MB each) |
+| `profiles/` | copies of the camera profiles written |
+| `settings.json`, `scenes.json` | settings and scenes changed by hand |
+| `log.txt` | what was transferred and when |
+
+The default location is `Documents/Farbtreu`. The location you choose at first start is remembered in `library.txt` in your user settings folder (`%APPDATA%\Farbtreu` on Windows, `~/Library/Application Support/Farbtreu` on macOS).
 
 ## Hardware
 
 [`hardware/`](hardware/) contains a slim 3D-printable folding case for the chart (3MF, STEP, SolidCraft source).
 
-## Build and contribute
+## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [how it works](docs/funktionsweise.md) (German).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Test results with other cameras, printers and genuine color charts are especially welcome.
 
 ## License
 
-[MIT](LICENSE). Bundled libraries and fonts: [DRITTLIZENZEN.txt](DRITTLIZENZEN.txt).
+[MIT](LICENSE). Bundled libraries and fonts: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
 Farbtreu is an independent project. ColorChecker, Lightroom, Camera Raw, Nikon, Canon and SELPHY are trademarks of their respective owners, who neither sponsor nor endorse it.
