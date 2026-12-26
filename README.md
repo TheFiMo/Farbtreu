@@ -31,9 +31,9 @@ On first start, Farbtreu asks where to keep its library and, optionally, where t
 
 ## Quick start
 
-1. **Charts → 1 Print**: choose your printer's ICC profile and print. Switch off all color enhancement in the printer driver.
+1. **Charts →  Print**: choose your printer's ICC profile and print. Switch off all color enhancement in the printer driver.
 2. Photograph the print next to a neutral gray reference in even daylight.
-3. **3 Calibrate**: click the reference in that photo. The chart is now calibrated.
+3. ** Calibrate**: click the reference in that photo. The chart is now calibrated.
 4. Take one photo of the chart in every new light, shortly before or after your subject.
 5. Open the memory card in Farbtreu, check the timeline and transfer the corrections.
 6. **Restart Lightroom**, then import without a develop preset.
