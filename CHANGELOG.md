@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1 (2026-12-26)
+
+- Calibrating a print: choose between neutral gray (standard) and a color chart. The instructions, the list of suitable references and the calibration step follow the choice
+- A hint appears if the calibration photo was taken in warm light
+- The previous calibration is kept as `.json.bak`
+- The window opens the way it was last closed: size, maximized or full screen
+
 ## 1.4.0 (2026-12-26)
 
 - Several charts in one photo: all charts found are listed, and you can choose which one gives the correction. The choice is remembered and can be undone

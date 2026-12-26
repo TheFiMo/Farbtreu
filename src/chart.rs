@@ -222,6 +222,11 @@ impl Chart {
         std::fs::create_dir_all(home().join("charts")).map_err(|e| e.to_string())?;
         std::fs::write(p, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
+    /// Keeps the stored version as .json.bak before a new calibration replaces it
+    pub fn keep_old(&self) {
+        let p = Self::path(self.serial);
+        let _ = std::fs::copy(&p, p.with_extension("json.bak"));
+    }
 }
 pub fn load_all() -> Result<Vec<Chart>, String> {
     std::fs::create_dir_all(home().join("charts")).map_err(|e| e.to_string())?;

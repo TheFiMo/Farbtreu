@@ -33,7 +33,7 @@ A ColorChecker or SpyderCheckr has no markers. Farbtreu looks for plain areas of
 
 | Chart | Patches | Reference values |
 |---|---|---|
-| ColorChecker Classic, Passport, Mini | all 24 | X-Rite, November 2014 onwards |
+| ColorChecker Classic, Passport, Mini, Nano, XL, Mega | all 24 | X-Rite, November 2014 onwards |
 | SpyderCheckr 24 | all 24 | Datacolor, "SpyderCheckr Color Data V2" |
 | SpyderCheckr, SpyderCheckr Photo | right half, columns E to H | the same |
 
@@ -88,6 +88,10 @@ n = \left( \frac{1}{K}\sum_k \frac{c_k^R / c_k^G}{e_k^R},\; 1,\; \frac{1}{K}\sum
 ```
 
 The darkest patch is left out because stray light distorts it most. The spread between the patches is shown as the uncertainty of the neutral point.
+
+### Calibrating against a purchased chart
+
+If a ColorChecker or SpyderCheckr lies next to the print, its matrix $`M`$ and neutral point $`n`$ are calculated first (sections 3 and 4). They turn the readings of all 24 printed patches into colors, and $`e_k`$ follows with $`n`$ in place of $`p`$. The overall lightness is matched to the previous values by the median ratio, because the light is never equally bright on both charts. In the simulation, a ColorChecker is found from about 10 % of the photo width, a printed chart from about 13 %.
 
 Strictly speaking, $`e_k`$ holds only for light similar to that of the calibration photo, because dyes and reference have different spectra.
 

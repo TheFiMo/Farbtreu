@@ -83,10 +83,10 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     }
+    // test images need a known size
+    let win = if std::env::var_os("FARBTREU_SHOT").is_some() { Window::default() } else { load_settings().window };
     let opt = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1320.0, 840.0]).with_min_inner_size([1040.0, 640.0]).with_icon(icon()).with_drag_and_drop(true)
-            // test images need a known size
-            .with_maximized(std::env::var_os("FARBTREU_SHOT").is_none()),
+        viewport: egui::ViewportBuilder::default().with_inner_size(win.size).with_min_inner_size([1040.0, 640.0]).with_icon(icon()).with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native("Farbtreu", opt, Box::new(move |cc| Ok(Box::new(App::new(cc, args.first().map(PathBuf::from))))))
@@ -149,10 +149,30 @@ struct Settings {
     thumb: f32,
     /// Last photo per chart, so that "Check" shows the evaluation again
     shots: std::collections::BTreeMap<u32, PathBuf>,
+    window: Window,
+}
+/// The window as it was when the program was last closed
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Window {
+    size: [f32; 2],
+    maximized: bool,
+    fullscreen: bool,
+}
+impl Default for Window {
+    fn default() -> Self {
+        Window { size: [1320.0, 840.0], maximized: true, fullscreen: false }
+    }
+}
+/// How a print is calibrated
+#[derive(PartialEq, Clone, Copy)]
+enum Gauge {
+    Gray,
+    Colors,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), valid: 10, chart_photos: ChartPhotos::With, skip_goners: true, icc: None, printer: String::new(), thumb: 150.0, shots: Default::default() }
+        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), valid: 10, chart_photos: ChartPhotos::With, skip_goners: true, icc: None, printer: String::new(), thumb: 150.0, shots: Default::default(), window: Window::default() }
     }
 }
 fn log_path() -> PathBuf {
@@ -168,6 +188,9 @@ fn write_log(lines: &[String]) -> std::io::Result<()> {
 }
 fn settings_path() -> PathBuf {
     chart::home().join("settings.json")
+}
+fn load_settings() -> Settings {
+    std::fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 enum Msg {
@@ -264,6 +287,8 @@ fn manual_path() -> PathBuf {
 }
 /// From this mean ΔE on, something is probably wrong with the chart photo
 const POOR: f64 = 3.0;
+/// Below this color temperature a calibration photo is not daylight
+const WARM: u32 = 4000;
 /// What was evened out on the chart, None: nothing
 fn chart_notes(c: &Correction) -> Option<String> {
     let mut v = vec![];
@@ -333,6 +358,9 @@ struct App {
     best: HashMap<PathBuf, PathBuf>,
     /// Show the steps for printing from a card
     matte: bool,
+    gauge: Gauge,
+    /// Frames left to maximize the window or make it full screen. Doing it when the window is created leaves it small on Windows.
+    restore: u8,
     /// The next click into the photo measures a neutral spot; Some(true) while measuring
     dropper: Option<bool>,
     /// Program icon for the about page
@@ -434,7 +462,8 @@ impl App {
     fn start(ctx: egui::Context, open: Option<PathBuf>) -> App {
         chart::upgrade_library();
         let (tx, rx) = channel();
-        let set: Settings = std::fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let set = load_settings();
+        let restore = if (set.window.maximized || set.window.fullscreen) && std::env::var_os("FARBTREU_SHOT").is_none() { 30 } else { 0 };
         let setup = (!chart::home().exists()).then(|| Setup { library: chart::home(), backup: None, open: open.clone(), error: String::new() });
         let (charts, status) = match if setup.is_some() { Ok(vec![]) } else { chart::load_all() } {
             Ok(c) => (c, String::new()),
@@ -445,7 +474,7 @@ impl App {
         let logo = ctx.load_texture("logo", im, egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)));
         let mut a = App {
             logo, ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
-            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
+            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, gauge: Gauge::Gray, restore, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
             dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
@@ -1058,6 +1087,7 @@ impl App {
                     self.status = match r {
                         Ok(c) => {
                             let n = c.serial;
+                            c.keep_old();
                             let s = self.keep_chart(*c, "Calibration saved. ");
                             self.step = Step::Check;
                             if let Some(p) = self.shop_photo.clone() {
@@ -2894,6 +2924,15 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
             Step::Check => self.shop_check(ui, c),
         }
     }
+    /// What the print is calibrated against
+    fn gauge_choice(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Calibrate with");
+            ui.selectable_value(&mut self.gauge, Gauge::Gray, "Neutral gray (standard)").on_hover_text("One neutral surface next to the chart. Measures the color cast of the gray patches, the colors stay as predicted.");
+            ui.selectable_value(&mut self.gauge, Gauge::Colors, "Color chart").on_hover_text("A purchased ColorChecker or SpyderCheckr next to the chart. Measures all 24 patches. No gray card needed.");
+        });
+        ui.add_space(6.0);
+    }
     fn shop_shoot(&mut self, ui: &mut Ui) {
         let mut pick = false;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -2909,7 +2948,13 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
             head(ui, "Take the calibration photo", HELP_REF);
             ui.label("Once per print. After that, the color cast of this print is known.");
             ui.add_space(8.0);
+            self.gauge_choice(ui);
             for (n, (t, d)) in SHOOT.iter().enumerate() {
+                let (t, d) = match n {
+                    1 if self.gauge == Gauge::Colors => &SHOOT_COLORS[0],
+                    4 if self.gauge == Gauge::Colors => &SHOOT_COLORS[1],
+                    _ => &(*t, *d),
+                };
                 ui.horizontal_top(|ui| {
                     ui.add_sized([26.0, 22.0], egui::Label::new(RichText::new(format!("{}", n + 1)).size(18.0).color(ACCENT)));
                     ui.vertical(|ui| {
@@ -2924,15 +2969,16 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 pick = primary(ui, true, "Open calibration photo …");
             });
             ui.add_space(16.0);
+            let (title, help, rows): (_, _, &[_]) = if self.gauge == Gauge::Gray { ("What can serve as the neutral reference?", HELP_WHITE, &WHITES) } else { ("Which color charts can be used?", HELP_TARGET, &TARGETS) };
             card(ui, |ui| {
-                head(ui, "What can serve as the neutral reference?", HELP_WHITE);
+                head(ui, title, help);
                 ui.add_space(4.0);
-                egui::Grid::new("whites").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                    for (what, rate, why) in WHITES {
+                egui::Grid::new(title).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                    for &(what, rate, why) in rows {
                         ui.vertical(|ui| {
                             ui.set_width(210.0);
                             ui.strong(what);
-                            ui.label(RichText::new(rate).color(if rate == "Avoid" { WARN } else { ACCENT }));
+                            ui.label(RichText::new(rate).color(if matches!(rate, "Avoid" | "Not suitable") { WARN } else { ACCENT }));
                         });
                         ui.vertical(|ui| {
                             ui.set_width(360.0);
@@ -2959,8 +3005,9 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
         if pick {
             self.shop_pick();
         }
+        self.gauge_choice(ui);
         let Some(p) = self.shop_photo.clone() else {
-            note(ui, "Open a photo, or drop one here, that shows the chart and the neutral gray reference side by side.");
+            note(ui, format!("Open a photo, or drop one here, that shows the chart and the {} side by side.", if self.gauge == Gauge::Gray { "neutral gray reference" } else { "ColorChecker or SpyderCheckr" }));
             return;
         };
         match &self.shop_corr {
@@ -2968,14 +3015,27 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
             Some(Err(e)) => { ui.colored_label(WARN, e); }
             Some(Ok(k)) => {
                 let known = self.charts.iter().any(|c| c.serial == k.serial && !c.gray.is_empty());
-                ui.colored_label(ACCENT, format!("{} detected. Now click the middle of the neutral gray reference.{}", label(k.serial), if known { " The existing calibration will be replaced." } else { "" }));
+                let target = k.seen.iter().copied().find(|s| chart::is_factory(*s));
+                let again = if known { " The existing calibration will be replaced." } else { "" };
+                match (self.gauge, target) {
+                    (Gauge::Gray, _) => ui.colored_label(ACCENT, format!("{} detected. Now click the middle of the neutral gray reference.{again}", label(k.serial))),
+                    (Gauge::Colors, Some(f)) => ui.colored_label(ACCENT, format!("{} and {} detected.{again}", label(k.serial), chart_title(f))),
+                    (Gauge::Colors, None) => ui.colored_label(WARN, format!("{} detected, but no ColorChecker or SpyderCheckr. It must lie next to the chart, completely visible, and fill at least one seventh of the photo width.", label(k.serial))),
+                };
+                if let Some((t, _)) = k.wb.filter(|w| w.0 < WARM) {
+                    ui.colored_label(WARN, format!("Warm light, about {t} K. Printed and purchased colors shift differently under lamps. In daylight the calibration is more reliable."));
+                }
                 if k.seen.len() > 1 {
                     ui.weak(format!("The photo shows {}. {} will be calibrated, choose another in the list on the left.", k.seen.iter().map(|s| chart_title(*s)).collect::<Vec<_>>().join(", "), label(k.serial)));
                 }
-                if let Some(f) = k.seen.iter().copied().find(|s| chart::is_factory(*s)) {
+                if let (Gauge::Colors, Some(f)) = (self.gauge, target) {
                     let serial = k.serial;
-                    let b = ui.add_enabled(!self.shop_busy, egui::Button::new(format!("Or measure all 24 patches of {} against the {}", label(serial), chart_title(f))));
-                    if b.on_hover_text("Replaces color values and gray calibration of this chart. Take the photo in even daylight: under a lamp, printed and purchased colors shift differently.").clicked() {
+                    let ready = !self.shop_busy;
+                    let go = ui.scope(|ui| {
+                        ui.set_max_width(420.0);
+                        primary(ui, ready, &format!("Measure all 24 patches against the {}", chart_title(f)))
+                    });
+                    if go.inner {
                         let (charts, p) = (self.charts.clone(), p.clone());
                         self.shop_busy = true;
                         self.status = "Measuring …".into();
@@ -2986,7 +3046,8 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 }
                 if let Some(t) = &self.shop_tex {
                     let (a, s) = (ui.available_size(), t.size_vec2());
-                    let r = ui.add(egui::Image::new((t.id(), s * (a.x / s.x).min(a.y / s.y))).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::Crosshair);
+                    let r = ui.add(egui::Image::new((t.id(), s * (a.x / s.x).min(a.y / s.y))).sense(if self.gauge == Gauge::Gray { egui::Sense::click() } else { egui::Sense::hover() }));
+                    let r = if self.gauge == Gauge::Gray { r.on_hover_cursor(egui::CursorIcon::Crosshair) } else { r };
                     if let (true, false, Some(q)) = (r.clicked(), self.shop_busy, r.interact_pointer_pos()) {
                         let h = (q - r.rect.min) / r.rect.size();
                         let (charts, serial) = (self.charts.clone(), k.serial);
@@ -3452,6 +3513,20 @@ const SHOOT: [(&str, &str); 5] = [
     ("Shoot RAW", "Straight from above. The chart fills about half the width of the frame, all corner markers are visible."),
     ("Expose carefully", "Neither the white patch nor the neutral gray reference may clip."),
 ];
+/// Replaces items 2 and 5 when calibrating with a color chart
+const SHOOT_COLORS: [(&str, &str); 2] = [
+    ("Place a color chart next to it", "A ColorChecker or SpyderCheckr, right next to your chart, in the same plane. No gray card needed."),
+    ("Expose carefully", "No patch may clip on either chart, yellow and white are the first to do so."),
+];
+/// Color charts: what, how good, why
+const TARGETS: [(&str, &str, &str); 5] = [
+    ("ColorChecker Passport, Classic, Mini", "Suitable", "24 patches, made since November 2014. Older ones were made to slightly different values."),
+    ("ColorChecker Nano, XL, Mega", "Suitable", "The same 24 colors, size does not matter. But both charts must each fill at least one seventh of the photo width, which is difficult with the Mega."),
+    ("SpyderCheckr 24, SpyderCheckr, SpyderCheckr Photo", "Suitable", "Of the two larger ones, the right half with columns E to H."),
+    ("ColorChecker Digital SG", "Not suitable", "140 patches in a different layout, Farbtreu does not know it."),
+    ("Old or faded charts", "Not suitable", "Colors fade with light and age, yellow often first. The error would go into your chart."),
+];
+const HELP_TARGET: &str = "All 24 patches of your print are measured against the purchased chart. This also covers the gray patches, so no neutral gray reference is needed.\n\nThat is more accurate than neutral gray alone, as long as the light is daylight and the purchased chart is in good condition. Hue and saturation are measured, the overall lightness stays as it was.";
 /// Neutral references: what, how good, why
 const WHITES: [(&str, &str, &str); 5] = [
     ("White balance or gray card", "Best", "Made for this purpose. The large white target of a ColorChecker Passport works too."),
@@ -3465,7 +3540,7 @@ const HELP_LIST: &str = "Every print has its own number. It is printed on the ch
 const HELP_SYNC: &str = "Farbtreu backs up your library to the chosen folder, ideally in the cloud: charts with their calibration, calibration photos, camera profiles and the settings of this computer. This happens at start-up, after every calibration and after every transfer. Your other photos are not included.\n\nChoose the same folder on another computer and Farbtreu fetches charts, calibration photos and camera profiles from there. If two versions differ, the newer one wins. Nothing is deleted in the backup.\n\n“Move …” moves the folder with everything in it. If you moved it yourself, Farbtreu looks for it nearby and suggests what it finds.";
 const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.";
 const HELP_REF: &str = "The neutral gray reference is the yardstick: a surface that reflects all colors of light equally. Every chart is measured against it, not against another chart. That is why a chart may have a color cast of its own, as long as it is known.\n\nA gray card from the same printer is not suitable, it may have the same color cast. White PTFE thread seal tape, folded several times, works as a substitute.";
-const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nIf a ColorChecker or SpyderCheckr lies next to the chart, all 24 patches can be measured against it instead.";
+const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nWith “Color chart”, all 24 patches are measured against a ColorChecker or SpyderCheckr next to your chart instead. The previous calibration is kept in the charts folder as .json.bak.";
 const FIELDS: [(&str, &str); 6] = [
     ("Rows A and B", "Everyday colors: skin, sky, foliage, blossoms, plus strong mixed colors. They show how the camera renders typical subjects."),
     ("Row C", "The primaries blue, green, red and their opposites yellow, magenta, cyan. Camera errors show most clearly in these strong colors."),
@@ -3486,6 +3561,30 @@ const HELP_MOVE: &str = "1. Transfer the photos.\n2. Restart your raw editor so 
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let (full, max, small, rect) = ctx.input(|i| { let v = i.viewport(); (v.fullscreen == Some(true), v.maximized == Some(true), v.minimized == Some(true), v.inner_rect) });
+        let w = &mut self.set.window;
+        if small || std::env::var_os("FARBTREU_SHOT").is_some() {
+            // nothing to remember
+        } else if self.restore > 0 {
+            self.restore -= 1;
+            match self.restore {
+                26 if w.fullscreen => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true)),
+                // after full screen, the window counts as maximized although it is not
+                26 => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false)),
+                22 if !w.fullscreen => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
+                0..18 if if w.fullscreen { full } else { max && !full } => self.restore = 0,
+                _ => {}
+            }
+            ctx.request_repaint();
+        } else {
+            w.fullscreen = full;
+            if !full {
+                w.maximized = max;
+                if let (false, Some(r)) = (max, rect) {
+                    w.size = r.size().into();
+                }
+            }
+        }
         if self.setup.is_some() {
             self.setup_view(ctx);
             self.self_shot(ctx);
@@ -3494,6 +3593,10 @@ impl eframe::App for App {
         self.receive();
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            if on && self.set.window.maximized {
+                self.set.window.fullscreen = false;
+                self.restore = 30;
+            }
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
         }
         let drop: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
@@ -3706,6 +3809,9 @@ impl App {
             }
             if let Some(p) = std::env::var_os("FARBTREU_SHOP_PHOTO") {
                 self.shop_open(p.into());
+            }
+            if std::env::var_os("FARBTREU_GAUGE").is_some() {
+                self.gauge = Gauge::Colors;
             }
         }
         // FARBTREU_HELP=chapter shows the help
