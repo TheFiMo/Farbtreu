@@ -83,6 +83,10 @@ The chart is rectified with two homographies and sampled in linear sensor data. 
 
 The derivation, the white balance solver, the camera profile and the print compensation are described in **[How it works](docs/how-it-works.md)**.
 
+## Why Rust?
+
+Because the whole thing is 15 MB. RAW decoding, color management, chart detection, printing and the user interface sit in a single executable, and the installer is about 8 MB. There is no runtime to install and no bundled browser.
+
 ## The setup it was developed with
 
 | Part | Used here |
