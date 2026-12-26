@@ -594,6 +594,15 @@ fn sharpen(im: &image::RgbImage) -> image::RgbImage {
 pub fn save_png(im: &image::RgbImage, p: &Path) -> Result<(), String> {
     im.save_with_format(p, image::ImageFormat::Png).map_err(|e| e.to_string())
 }
+/// For printing from a memory card. Full quality without color subsampling, otherwise the patches bleed into each other.
+pub fn save_jpeg(im: &image::RgbImage, p: &Path) -> Result<(), String> {
+    use image::codecs::jpeg::{JpegEncoder, PixelDensity};
+    let mut out = std::io::BufWriter::new(std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()))?);
+    let mut e = JpegEncoder::new_with_quality(&mut out, 100);
+    e.set_pixel_density(PixelDensity::dpi(300));
+    e.encode_image(im).map_err(|e| e.to_string())?;
+    std::io::Write::flush(&mut out).map_err(|e| e.to_string())
+}
 /// Today's date (UTC) as YYYY-MM-DD.
 pub fn today() -> String {
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) as i64;

@@ -76,6 +76,7 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "3. Calibrate: open the photo and click the middle of the neutral gray reference. The color cast of this print is now known.",
         "4. Check: look at the calibration photo, the color fit and the recommended eyedropper patch. Click the photo to enlarge it.",
         "Farbtreu copies the calibration photo to calibration-photos in your library folder. It stays visible even without the memory card. A new calibration replaces the copy of this chart.",
+        "Matte print | A Canon SELPHY prints semi-gloss or satin only from a memory card or USB flash drive. Use “Save for memory card (matte)” and follow the steps shown there.",
         "Calibrate once per print, after that the chart alone is enough. Every print is measured against the neutral gray reference, not against another chart. A ColorChecker needs no calibration.",
         "Choose a cloud folder under “Backup”. It then holds charts, calibration photos, camera profiles and settings, and all your computers know the same charts. “Move …” moves the folder.",
     ]),
@@ -84,7 +85,8 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "Profile missing | Restart your raw editor. On another computer, transfer the correction again there.",
         "Image looks flat or dark | Switch off “Linear tone curve” and transfer again.",
         "Chart not found | Move closer, keep all corner markers clear, avoid steep angles. The chart should fill at least about a tenth of the image width.",
-        "High ΔE | “Check chart” appears from ΔE 3 on. Shadows, reflections, mixed light or overexposure on the chart. Take a new photo.",
+        "High ΔE | “Check chart” appears from ΔE 3 on. Shadows, mixed light or overexposure on the chart. Take a new photo.",
+        "Reflections | Farbtreu calculates an even reflection from the known patch colors and subtracts it, separately for each half of the chart. The value is shown next to the photo. Uneven or strongly colored reflections remain partly visible, so tilt the chart until the darkest patch looks really dark.",
         "What was done? | Every transfer is listed with all files in the log: log.txt in your library folder.",
     ]),
     ("About Farbtreu", &[

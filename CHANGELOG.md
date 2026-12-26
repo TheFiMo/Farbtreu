@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (2026-12-26)
+
+- Reflections on the chart are calculated and subtracted, separately for each half
+- Halves in light of different color are matched
+- A covered patch is left out
+- ColorChecker: found at much steeper angles
+- Canon SELPHY: print file for the memory card, the only way to a semi-gloss or satin print
+- Simulated chart photos with folded, tilted and reflecting charts as tests
+
 ## 1.1.1 (2026-12-26)
 
 - The choice for chart photos is now also available for “In place”

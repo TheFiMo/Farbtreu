@@ -182,6 +182,17 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
     });
     Ok(c)
 }
+pub fn raw_values(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let half = load_half(&bytes)?;
+    let mut own = find_charts(&Gray::from_half(&half));
+    if own.is_empty() {
+        own = find_charts(&Gray::full(&bytes)?).into_iter().map(Found::halved).collect();
+    }
+    let f = own.pop().ok_or(NOT_FOUND)?;
+    let (raw, bg) = crate::core::samples(&half, &f)?;
+    Ok(serde_json::json!({"file": path.file_name().map(|n| n.to_string_lossy()), "serial": f.serial, "markers": f.markers, "hs": f.hs, "raw": raw, "bg": bg}).to_string())
+}
 fn pick(found: Vec<Found>, charts: &[Chart], want: Option<u32>) -> Option<Found> {
     let gauged = |s: u32| charts.iter().any(|c| c.serial == s && !c.gray.is_empty());
     found.into_iter().max_by_key(|f| (Some(f.serial) == want, gauged(f.serial), f.serial))

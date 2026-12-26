@@ -23,7 +23,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ## Install
 
-**Windows 10/11 (64-bit):** run `Farbtreu-1.1.1.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** run `Farbtreu-1.2.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 

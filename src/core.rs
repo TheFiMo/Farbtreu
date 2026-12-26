@@ -501,7 +501,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
             }
         }
         let (bw, bh) = (bx[2] - bx[0] + 1, bx[3] - bx[1] + 1);
-        if bw >= 5 && bh >= 5 && bw < w / 5 && bh < w / 5 && bw < 2 * bh && bh < 2 * bw && n * 100 > bw * bh * 42 {
+        if bw >= 5 && bh >= 5 && bw < w / 5 && bh < w / 5 && bw < 3 * bh && bh < 3 * bw && n * 100 > bw * bh * 42 {
             blobs.push(([sx as f64 / n as f64, sy as f64 / n as f64], (n as f64).sqrt() + 2.0));
         }
     }
@@ -517,12 +517,12 @@ pub fn find_passport(b: &Half) -> Option<Found> {
             continue;
         }
         let (c, z) = blobs[s];
-        let near: Vec<usize> = (0..blobs.len()).filter(|&j| j != s && (0.6..1.6).contains(&(blobs[j].1 / z)) && (0.9..1.9).contains(&(len(sub(blobs[j].0, c)) / z))).collect();
+        let near: Vec<usize> = (0..blobs.len()).filter(|&j| j != s && (0.6..1.6).contains(&(blobs[j].1 / z)) && (0.6..2.3).contains(&(len(sub(blobs[j].0, c)) / z))).collect();
         for &a in &near {
             for &d in &near {
                 let (u, v) = (sub(blobs[a].0, c), sub(blobs[d].0, c));
                 let (cross, dot) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
-                if cross <= 0.0 || dot.abs() > 0.35 * cross || !(0.7..1.43).contains(&(len(u) / len(v))) || used[s] {
+                if cross <= 0.0 || dot.abs() > 0.6 * cross || !(0.42..2.4).contains(&(len(u) / len(v))) || used[s] {
                     continue;
                 }
                 // grow the grid; the steps follow the perspective
@@ -540,7 +540,7 @@ pub fn find_passport(b: &Half) -> Option<Found> {
                         let (fx, fy) = (f64::from(dx), f64::from(dy));
                         let e = [p[0] + u[0] * fx + v[0] * fy, p[1] + u[1] * fx + v[1] * fy];
                         let Some(j) = (0..blobs.len()).filter(|&j| (0.6..1.6).contains(&(blobs[j].1 / z))).min_by(|&i, &j| len(sub(blobs[i].0, e)).total_cmp(&len(sub(blobs[j].0, e)))) else { continue };
-                        if len(sub(blobs[j].0, e)) > 0.22 * len(u) {
+                        if len(sub(blobs[j].0, e)) > 0.22 * len(u).min(len(v)) {
                             continue;
                         }
                         let q = blobs[j].0;
@@ -643,12 +643,28 @@ pub struct Measured {
     /// Unmodified camera RGB, 1 = saturation, and illumination per patch (mean 1, empty: not measurable)
     pub raw: Vec<V3>,
     pub map: Vec<f64>,
+    /// Gray background per half, in the same units as `cam`. None: chart without a background
+    pub back: Option<[V3; 2]>,
+    /// Difference in light color between the halves in percent, evened out
+    pub two_lights: f64,
+}
+/// Raw values of the patches and of the background left and right of each patch.
+pub fn samples(b: &Half, f: &Found) -> Result<(Vec<V3>, Vec<[V3; 2]>), String> {
+    let k = PATCH as f64 / 2.0;
+    let cut = "The chart is cut off in the photo";
+    let (mut raw, mut bg) = (vec![], vec![]);
+    for p in positions() {
+        let h = &f.hs[usize::from(p[0] >= HB as f64)];
+        raw.push(sample(b, h, p[0], p[1], k * 0.5, 4.0).ok_or(cut)?);
+        bg.push([sample(b, h, p[0] - k - 22.0, p[1], 9.0, 2.0).ok_or(cut)?, sample(b, h, p[0] + k + 22.0, p[1], 9.0, 2.0).ok_or(cut)?]);
+    }
+    Ok((raw, bg))
 }
 pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
     if f.serial == PASSPORT {
         // unit: patch pitch. There is no gray background, so illumination is not evened out
         let cam: Vec<V3> = (0..24).map(|i| sample(b, &f.hs[0], (i % 6) as f64, (i / 6) as f64, 0.22, 0.02)).collect::<Option<_>>().ok_or("The chart is cut off in the photo")?;
-        return Ok(Measured { ok: cam.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect(), raw: cam.clone(), map: vec![], cam, light: None });
+        return Ok(Measured { ok: cam.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect(), raw: cam.clone(), map: vec![], cam, light: None, back: None, two_lights: 0.0 });
     }
     let pos = positions();
     let mut raw = vec![[0.0; 3]; pos.len()];
@@ -658,12 +674,14 @@ pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
         vec![1.0, x, y, x * x, x * y, y * y]
     };
     let k = PATCH as f64 / 2.0;
+    let mut color = [[0.0; 3]; 2];
     for half in 0..2 {
         let (mut rows, mut bg) = (vec![], vec![]);
         for (i, p) in pos.iter().enumerate().filter(|(_, p)| (p[0] >= HB as f64) == (half == 1)) {
             raw[i] = sample(b, &f.hs[half], p[0], p[1], k * 0.5, 4.0).ok_or("The chart is cut off in the photo")?;
             for x in [p[0] - k - 22.0, p[0] + k + 22.0] {
                 let v = sample(b, &f.hs[half], x, p[1], 9.0, 2.0).ok_or("The chart is cut off in the photo")?;
+                (0..3).for_each(|n| color[half][n] += v[n]);
                 rows.push(row(x, p[1]));
                 bg.push(v.iter().sum::<f64>() / 3.0);
             }
@@ -679,8 +697,16 @@ pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
         return Err("The chart is too dark".into());
     }
     let ok = raw.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect();
-    let cam = raw.iter().zip(&light).map(|(v, l)| v.map(|c| c * mean / l)).collect();
-    Ok(Measured { cam, ok, light: Some(hi / lo - 1.0), map: light.iter().map(|l| l / mean).collect(), raw })
+    // Folded halves can face light of different color, e.g. sky and lawn. Both backgrounds are the same print, so they
+    // must look the same. Up to 2.5 % is within the evenness of a print and stays as it is.
+    let color = color.map(|c| c.map(|v| v * 3.0 / (c[0] + c[1] + c[2])));
+    let ratio: V3 = std::array::from_fn(|n| color[0][n] / color[1][n]);
+    let apart = [0, 2].map(|n| (ratio[n] / ratio[1]).ln().abs() * 100.0).into_iter().fold(0.0, f64::max);
+    let part = ((apart - 2.5) / 3.5).clamp(0.0, 1.0);
+    let even = |half: usize| ratio.map(|q| q.powf(if half == 0 { -0.5 } else { 0.5 } * part));
+    let cam = raw.iter().zip(&light).enumerate().map(|(i, (v, l))| { let e = even(usize::from(pos[i][0] >= HB as f64)); std::array::from_fn(|n| v[n] * mean / l * e[n]) }).collect();
+    let back = std::array::from_fn(|half| { let e = even(half); std::array::from_fn(|n| color[half][n] * mean * e[n]) });
+    Ok(Measured { cam, ok, light: Some(hi / lo - 1.0), map: light.iter().map(|l| l / mean).collect(), raw, back: Some(back), two_lights: if part > 0.0 { apart } else { 0.0 } })
 }
 
 // ---------- correction ----------
@@ -701,6 +727,13 @@ pub struct Correction {
     pub light: Option<f64>,
     pub raw: Vec<V3>,
     pub map: Vec<f64>,
+    /// Reflection on the chart per half, as a share of a white surface. Already subtracted.
+    pub veil: [f64; 2],
+    /// The same in camera RGB
+    pub haze: [V3; 2],
+    /// Patches that do not fit at all, e.g. covered by a finger. Left out.
+    pub odd: Vec<usize>,
+    pub two_lights: f64,
     /// Best eyedropper patch and the white balance a click on it would give
     pub pick: Option<(String, (u32, i32))>,
     /// Per patch: label, reference and the Lab value measured in the photo after correction.
@@ -739,7 +772,8 @@ pub fn sheet(b: &Half, f: &Found, c: &Correction) -> crate::scene::Img {
             let p = if pass { [x as f64 / 145.0 - 0.5, y as f64 / 145.0 - 0.5] } else { [x as f64 * 2.0, y as f64 * 2.0] };
             let q = project(&f.hs[usize::from(!pass && x >= w / 2)], p);
             if q[0] >= 0.0 && q[1] >= 0.0 && q[0] < b.w as f64 - 1.0 && q[1] < b.h as f64 - 1.0 {
-                row[x * 3..x * 3 + 3].copy_from_slice(&c.apply(b.px[q[1].round() as usize * b.w + q[0].round() as usize]));
+                let (v, z) = (b.px[q[1].round() as usize * b.w + q[0].round() as usize], c.haze[usize::from(!pass && x >= w / 2)]);
+                row[x * 3..x * 3 + 3].copy_from_slice(&c.apply(std::array::from_fn(|n| v[n] - z[n] as f32)));
             }
         }
     });
@@ -773,16 +807,15 @@ fn fit(cam: &[V3], target: &[V3], use_: &[bool], neutral: Option<V3>) -> Option<
     Some(m)
 }
 
-pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correction, String> {
-    if m.ok.iter().filter(|o| **o).count() < 12 {
-        return Err("Too many patches are overexposed, expose the chart a little less".into());
-    }
-    let labs: Vec<V3> = chart.patches.iter().map(|p| p.lab).collect();
-    let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
-    let back = if chart.serial == PASSPORT { fit(&m.cam, &target, &m.ok, None).and_then(|m| inv(&m)) } else { None };
-    // neutral point from the calibrated gray patches
-    let g: Vec<[f64; 2]> = (0..labs.len())
-        .filter(|&i| m.ok[i])
+/// Lightness of the printed background, linear
+const BACK: f64 = 0.128;
+/// Smaller reflections are within the measuring uncertainty and stay as they are.
+const VEIL_MIN: f64 = 0.01;
+/// Neutral point from the calibrated gray patches, with the spread in percent
+fn gray_point(cam: &[V3], ok: &[bool], chart: &Chart, target: &[V3]) -> Option<(V3, f64)> {
+    let back = if chart.serial == PASSPORT { fit(cam, target, ok, None).and_then(|m| inv(&m)) } else { None };
+    let g: Vec<[f64; 2]> = (0..cam.len())
+        .filter(|&i| ok[i])
         .filter_map(|i| {
             let mut e = *chart.gray.get(&chart.patches[i].id)?;
             if let Some(b) = &back {
@@ -790,24 +823,122 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
                 let (g, w) = (mv(b, target[i]), mv(b, [1.0; 3]));
                 e = [g[0] / g[1] / (w[0] / w[1]), g[2] / g[1] / (w[2] / w[1])];
             }
-            Some([m.cam[i][0] / m.cam[i][1] / e[0], m.cam[i][2] / m.cam[i][1] / e[1]])
+            Some([cam[i][0] / cam[i][1] / e[0], cam[i][2] / cam[i][1] / e[1]])
         })
         .collect();
-    let (mut neutral, mut spread) = (None, None);
-    if g.len() >= 3 {
-        let n = g.len() as f64;
-        let a: [f64; 2] = std::array::from_fn(|k| g.iter().map(|v| v[k]).sum::<f64>() / n);
-        spread = (0..2).map(|k| (g.iter().map(|v| (v[k] / a[k] - 1.0).powi(2)).sum::<f64>() / n).sqrt() * 100.0).reduce(f64::max);
-        neutral = Some([a[0], 1.0, a[1]]);
+    if g.len() < 3 {
+        return None;
     }
+    let n = g.len() as f64;
+    let a: [f64; 2] = std::array::from_fn(|k| g.iter().map(|v| v[k]).sum::<f64>() / n);
+    let spread = (0..2).map(|k| (g.iter().map(|v| (v[k] / a[k] - 1.0).powi(2)).sum::<f64>() / n).sqrt() * 100.0).fold(0.0, f64::max);
+    Some(([a[0], 1.0, a[1]], spread))
+}
+/// Camera RGB of reflected light per unit of reflection, for each half. Own chart: the light color is that of the gray
+/// background. Passport: that of the gray patches, scaled by its white patch.
+fn haze_unit(m: &Measured, ok: &[bool], chart: &Chart, target: &[V3]) -> Option<[V3; 2]> {
+    if let Some(b) = m.back {
+        return Some(b.map(|c| c.map(|v| v / BACK)));
+    }
+    let i = (18..24).find(|&i| ok[i])?;
+    let n = gray_point(&m.cam, ok, chart, target)?.0;
+    Some([n.map(|v| v * m.cam[i][1] / target[i][1]); 2])
+}
+/// Removes the reflection `v` per half. Own chart: the background keeps its value, so the exposure stays the same.
+fn clear(m: &Measured, unit: &[V3; 2], v: [f64; 2]) -> Vec<V3> {
+    let own = m.back.is_some();
+    m.cam
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let k = usize::from(own && i % 6 > 2);
+            let s = if own { v[k] / BACK } else { 0.0 };
+            std::array::from_fn(|n| c[n] * (1.0 + s) - unit[k][n] * v[k])
+        })
+        .collect()
+}
+/// Reflections add the same light to all patches of a half. No matrix can explain that, so it can be separated: the
+/// best value is the one with which all patches fit their known colors best.
+fn find_veil(m: &Measured, ok: &[bool], chart: &Chart, target: &[V3], labs: &[V3], unit: &[V3; 2]) -> [f64; 2] {
+    let own = m.back.is_some();
+    let cost = |v: [f64; 2]| -> f64 {
+        let cam = clear(m, unit, v);
+        if cam.iter().zip(ok).any(|(c, o)| *o && c.iter().any(|x| *x <= 0.0)) {
+            return f64::MAX;
+        }
+        let n = gray_point(&cam, ok, chart, target).map(|g| g.0);
+        let Some(mat) = fit(&cam, target, ok, n) else { return f64::MAX };
+        // a single misfit must not steer the result
+        (0..cam.len()).filter(|&i| ok[i]).map(|i| de2000(xyz_lab(mv(&RGB_XYZ, mv(&mat, cam[i]))), labs[i]).min(8.0)).sum()
+    };
+    let at = |a: f64, b: f64| if own { [a, b] } else { [a, a] };
+    let mut best = ([0.0; 2], cost([0.0; 2]));
+    for a in 0..=12 {
+        for b in 0..=if own { 12 } else { 0 } {
+            let v = at(f64::from(a) * 0.035, f64::from(b) * 0.035);
+            let e = cost(v);
+            if e < best.1 {
+                best = (v, e);
+            }
+        }
+    }
+    let mut step = 0.0175;
+    while step > 0.0004 {
+        let from = best.0;
+        for (a, b) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
+            let v = at((from[0] + a * step).max(0.0), (from[1] + b * step).max(0.0));
+            let e = cost(v);
+            if e < best.1 {
+                best = (v, e);
+            }
+        }
+        if best.0 == from {
+            step /= 2.0;
+        }
+    }
+    if best.0.iter().all(|v| *v < VEIL_MIN) { [0.0; 2] } else { best.0 }
+}
+
+pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correction, String> {
+    if m.ok.iter().filter(|o| **o).count() < 12 {
+        return Err("Too many patches are overexposed, expose the chart a little less".into());
+    }
+    let labs: Vec<V3> = chart.patches.iter().map(|p| p.lab).collect();
+    let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
     let bad = "The matrix cannot be computed";
-    let mat = fit(&m.cam, &target, &m.ok, neutral).ok_or(bad)?;
-    let err = |mat: &M3, i: usize| de2000(xyz_lab(mv(&RGB_XYZ, mv(mat, m.cam[i]))), labs[i]);
+    let mut use_ = m.ok.clone();
+    let mut odd: Vec<usize> = vec![];
+    let (cam, veil, unit) = loop {
+        let unit = haze_unit(m, &use_, chart, &target);
+        let veil = unit.map_or([0.0; 2], |u| find_veil(m, &use_, chart, &target, &labs, &u));
+        let cam = unit.map_or_else(|| m.cam.clone(), |u| clear(m, &u, veil));
+        // A covered patch stands out only when it is not part of the fit itself, and only if everything else fits
+        let used: Vec<usize> = (0..labs.len()).filter(|&i| use_[i]).collect();
+        let without = |i: usize| -> Option<(f64, f64)> {
+            let mut u = use_.clone();
+            u[i] = false;
+            let mat = fit(&cam, &target, &u, gray_point(&cam, &u, chart, &target).map(|g| g.0))?;
+            let e = |i: usize| de2000(xyz_lab(mv(&RGB_XYZ, mv(&mat, cam[i]))), labs[i]);
+            Some((e(i), used.iter().filter(|&&j| j != i).map(|&j| e(j)).sum::<f64>() / (used.len() - 1) as f64))
+        };
+        let worst = used.iter().filter_map(|&i| without(i).map(|(e, rest)| (i, e, rest))).min_by(|a, b| a.2.total_cmp(&b.2));
+        match worst {
+            Some((i, e, rest)) if odd.len() < 3 && used.len() > 16 && e > 10.0 && e > 5.0 * rest => {
+                use_[i] = false;
+                odd.push(i);
+            }
+            _ => break (cam, veil, unit),
+        }
+    };
+    let gray = gray_point(&cam, &use_, chart, &target);
+    let (neutral, spread) = (gray.map(|g| g.0), gray.map(|g| g.1));
+    let mat = fit(&cam, &target, &use_, neutral).ok_or(bad)?;
+    let err = |mat: &M3, i: usize| de2000(xyz_lab(mv(&RGB_XYZ, mv(mat, cam[i]))), labs[i]);
     let mut loo = vec![];
-    for i in (0..labs.len()).filter(|&i| m.ok[i]) {
-        let mut u = m.ok.clone();
+    for i in (0..labs.len()).filter(|&i| use_[i]) {
+        let mut u = use_.clone();
         u[i] = false;
-        loo.push(err(&fit(&m.cam, &target, &u, neutral).ok_or(bad)?, i));
+        loo.push(err(&fit(&cam, &target, &u, neutral).ok_or(bad)?, i));
     }
     let n = match neutral {
         Some(n) => n,
@@ -819,6 +950,7 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
     if n.iter().any(|v| !v.is_finite() || *v <= 0.0) {
         return Err(bad.into());
     }
+    let haze = unit.map_or([[0.0; 3]; 2], |u| std::array::from_fn(|k| u[k].map(|c| c * veil[k] / if m.back.is_some() { 1.0 + veil[k] / BACK } else { 1.0 })));
     Ok(Correction {
         serial: chart.serial,
         chart_name: chart.name.clone(),
@@ -827,13 +959,17 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
         gray_spread: spread,
         de: (0..labs.len()).map(|i| err(&mat, i)).collect(),
         matrix: mat,
-        ok: m.ok.clone(),
+        ok: use_,
         loo: loo.iter().sum::<f64>() / loo.len() as f64,
         light: m.light,
         raw: m.raw.clone(),
         map: m.map.clone(),
+        veil,
+        haze,
+        odd,
+        two_lights: m.two_lights,
         pick: None,
-        fields: chart.patches.iter().enumerate().map(|(i, p)| (format!("{} {}", p.id, p.name), p.lab, xyz_lab(mv(&RGB_XYZ, mv(&mat, m.cam[i]))))).collect(),
+        fields: chart.patches.iter().enumerate().map(|(i, p)| (format!("{} {}", p.id, p.name), p.lab, xyz_lab(mv(&RGB_XYZ, mv(&mat, cam[i]))))).collect(),
         sheet: None,
         wb: None,
         seen: vec![],

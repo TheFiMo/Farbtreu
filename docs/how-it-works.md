@@ -39,6 +39,28 @@ L(x,y) = a_0 + a_1 x + a_2 y + a_3 x^2 + a_4 xy + a_5 y^2, \qquad c_i = \tilde c
 
 $`\tilde c_i`$ is the raw reading of patch $`i`$, $`c_i`$ the reading in even light.
 
+### Two halves, two lights
+
+When the case is slightly folded, the halves face different directions. Each half therefore has its own homography and its own light surface. If the *color* of the background differs by more than 2.5 % between the halves, which is more than the unevenness of a print, the halves are matched to their common mean.
+
+### Reflections
+
+A glossy or satin surface adds reflected light. Within one half it is roughly the same everywhere, so patch $`i`$ on half $`h`$ appears as
+
+```math
+c_i = I_h\,(r_i + v_h)
+```
+
+with the light $`I_h`$, the camera response $`r_i`$ to the patch and the reflection $`v_h`$. A 3×3 matrix has no constant term and cannot absorb $`v_h`$. Farbtreu searches the pair $`(v_1, v_2) \ge 0`$ with the smallest mean ΔE after the matrix fit and subtracts it. Values below 1 % of a white surface are ignored. The ColorChecker has one value for all patches.
+
+On the first real walk, four of 15 charts showed reflections of 6 to 15 %. Compared with charts taken minutes before or after, the error fell from ΔE 5.9 to 0.7 in the clearest case.
+
+A patch that misses its color by more than ΔE 10 and by more than five times the average of the others, for example under a finger, is left out. At most three patches can be dropped this way.
+
+### Simulation
+
+`src/sim.rs` renders both chart types through a pinhole camera: turned, tilted, folded, small, blurred, noisy, unevenly lit, reflecting and partly covered. `cargo test --release table -- --ignored --nocapture` prints the complete table. The genuine ColorChecker has only been tested in this simulation so far.
+
 ## 3. Neutral point
 
 A printed gray is never quite neutral. During calibration, the chart and a neutral reference $`p`$ are in the same photo, and Farbtreu stores how far each gray patch $`k`$ is off:

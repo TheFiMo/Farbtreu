@@ -5,6 +5,8 @@ mod guide;
 mod core;
 mod marker;
 mod scene;
+#[cfg(test)]
+mod sim;
 
 use chart::{Chart, Rendered, label, printing};
 use core::Correction;
@@ -22,6 +24,11 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--check") {
         check(&args[1..]);
+        return Ok(());
+    }
+    // farbtreu --raw FILE ...: raw patch and background values as JSON lines, for studying the method
+    if args.first().is_some_and(|a| a == "--raw") {
+        args[1..].iter().for_each(|f| println!("{}", scene::raw_values(Path::new(f)).unwrap_or_else(|e| format!("{f}: {e}"))));
         return Ok(());
     }
     // farbtreu --light FILE ...: light value and light color as used for the "Different light?" hint, and the automatic scene
@@ -92,8 +99,8 @@ fn check(files: &[String]) {
         let t1 = t.elapsed();
         match scene::solve_chart(Path::new(f), &charts, None) {
             Ok(c) => println!(
-                "{f}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
-                c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
+                "{f}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} veil {:.3?} odd {:?} two lights {:.1} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
+                c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.veil, c.odd, c.two_lights, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
             ),
             Err(e) => println!("{f}: {e}"),
         }
@@ -242,6 +249,22 @@ fn manual_path() -> PathBuf {
 }
 /// From this mean ΔE on, something is probably wrong with the chart photo
 const POOR: f64 = 3.0;
+/// What was evened out on the chart, None: nothing
+fn chart_notes(c: &Correction) -> Option<String> {
+    let mut v = vec![];
+    let r = c.veil.map(|v| v * 100.0);
+    if r[0].max(r[1]) > 0.0 {
+        v.push(if c.serial == chart::PASSPORT { format!("Reflection of {:.0} % subtracted", r[0]) } else { format!("Reflection subtracted: left {:.0} %, right {:.0} %", r[0], r[1]) });
+    }
+    if c.two_lights > 0.0 {
+        v.push(format!("Halves in light of different color ({:.0} %), evened out", c.two_lights));
+    }
+    if !c.odd.is_empty() {
+        v.push(format!("Left out, does not fit: {}", c.odd.iter().filter_map(|&n| c.fields.get(n)).map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    (!v.is_empty()).then(|| v.join("\n"))
+}
+const HELP_NOTES: &str = "Reflections add the same light to all patches of a half. Farbtreu calculates it from the known patch colors and subtracts it, separately for each half. Patches that do not fit at all, for example under a finger, are left out.\n\nA photo without reflections is still the better choice.";
 /// Selected photos are being dragged
 struct Dragged;
 /// Color of a scene. The number is always shown with it.
@@ -281,6 +304,8 @@ struct App {
     charted: HashSet<PathBuf>,
     /// Scenes with several charts: the chart photo that is used
     best: HashMap<PathBuf, PathBuf>,
+    /// Show the steps for printing from a card
+    matte: bool,
     /// Confirmation before all manual assignments are dropped
     ask_auto: bool,
     /// A scene border is being dragged
@@ -374,7 +399,7 @@ impl App {
         };
         let mut a = App {
             ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
-            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
+            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
             dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
@@ -541,8 +566,9 @@ impl App {
     fn pool(&self, scene: &PathBuf) -> Vec<&Photo> {
         self.photos.iter().zip(&self.link).filter_map(|(p, l)| p.as_ref().filter(|p| l.as_ref() == Some(scene) && self.charted.contains(&p.path))).collect()
     }
+    /// For comparing charts: ΔE, plus a surcharge for reflections, because a clean chart is better than a corrected one
     fn chart_error(&self, p: &Path) -> Option<f64> {
-        self.solved.get(p)?.as_ref()?.as_ref().ok().map(Correction::mean)
+        self.solved.get(p)?.as_ref()?.as_ref().ok().map(|c| c.mean() + 10.0 * c.veil[0].max(c.veil[1]))
     }
     /// Several charts in a scene are not averaged: reflections and shadows distort in one direction only, so the chart
     /// with the smallest error is the most reliable one.
@@ -834,6 +860,7 @@ impl App {
                 }
                 Msg::Rendered(id, Err(e)) if id == self.render_id => self.status = e,
                 Msg::Printed(r) => {
+                    self.matte = false;
                     self.status = match r {
                         Ok(s) => match self.rendered.as_ref().and_then(|r| r.chart.clone()) {
                             Some(c) => self.printed_chart(c, &format!("{s}. ")),
@@ -1429,6 +1456,9 @@ impl App {
             });
             if let Some(h) = self.hints[i] {
                 ui.colored_label(WARN, format!("Different light? {h}"));
+            }
+            if let Some(t) = self.corr(i).filter(|c| c.mean() < POOR).and_then(chart_notes) {
+                note(ui, t).on_hover_text(HELP_NOTES);
             }
             if self.corr(i).is_some_and(|c| c.mean() >= POOR) {
                 ui.colored_label(WARN, "High ΔE at the chart").on_hover_text("Probably reflections, shadows or mixed light on the chart. If a neighboring scene had the same light, its chart may be the better choice: press its number.");
@@ -2209,6 +2239,9 @@ impl App {
                     row("Accuracy", format!("ΔE {}, {}", num(m, 2), if m < 1.5 { "very good" } else if m < POOR { "good" } else { "please check" }));
                     row("Neutral point", c.gray_spread.map_or("not calibrated".into(), |s| format!("Gray patches, ±{} %", num(s, 1))));
                 }).response.on_hover_text(format!("Worst patch: ΔE {}\nCross-check: ΔE {}\nLight falloff across the chart: {}", num(c.max(), 2), num(c.loo, 2), c.light.map_or("not measurable".into(), |l| format!("{:.0} %", l * 100.0))));
+                if let Some(t) = chart_notes(c) {
+                    note(ui, t).on_hover_text(HELP_NOTES);
+                }
                 if let Some(k) = self.photos[i].as_ref().filter(|p| p.model != c.camera) {
                     ui.colored_label(WARN, format!("The chart is from {}, the photo from {}", c.camera, k.model));
                 }
@@ -2409,6 +2442,21 @@ impl App {
                     }
                 }
             }
+            if let Some(r) = self.rendered.as_ref().filter(|_| self.set.printer.to_uppercase().contains("SELPHY")) {
+                if ui.button("Save for memory card (matte) …").on_hover_text(HELP_MATTE).clicked() {
+                    let mut d = rfd::FileDialog::new().add_filter("JPEG", &["jpg"]).set_file_name(format!("{}.jpg", if self.card { "GRAYCARD".into() } else { label(self.serial) }));
+                    if let Some(c) = scene::memory_card() {
+                        d = d.set_directory(c);
+                    }
+                    if let Some(p) = d.save_file() {
+                        self.matte = true;
+                        self.status = match chart::save_jpeg(&r.rgb, &p) {
+                            Ok(()) => match r.chart.clone() { Some(c) => self.printed_chart(c, "Saved for the memory card. "), None => "Saved for the memory card".into() },
+                            Err(e) => e,
+                        };
+                    }
+                }
+            }
             if self.rendered.is_some() && !self.confirm && primary(ui, !self.set.printer.is_empty(), "Print") {
                 self.confirm = true;
             }
@@ -2515,6 +2563,14 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
         let mut pick = false;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(640.0);
+            if self.matte {
+                head(ui, "First print from the memory card", HELP_MATTE);
+                ui.label(HELP_MATTE);
+                if ui.button("Printed").clicked() {
+                    self.matte = false;
+                }
+                ui.add_space(16.0);
+            }
             head(ui, "Take the calibration photo", HELP_REF);
             ui.label("Once per print. After that, the color cast of this print is known.");
             ui.add_space(8.0);
@@ -2828,7 +2884,7 @@ fn plots(ui: &mut Ui, shot: &Path, c: &Correction, tex: &egui::TextureHandle, be
         if best == Some(n) {
             p.rect_stroke(field, 3.0, egui::Stroke::new(3.0_f32, ACCENT), egui::StrokeKind::Outside);
         }
-        let t = if c.ok[n] { num(c.de[n], 1) } else { "too bright".into() };
+        let t = if c.ok[n] { num(c.de[n], 1) } else if c.odd.contains(&n) { "left out".into() } else { "too bright".into() };
         p.text(q.center(), egui::Align2::CENTER_CENTER, t, font((half * k * 0.9).clamp(9.0, 15.0)), edge);
     }
     ui.add_space(12.0);
@@ -3054,6 +3110,7 @@ const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same ligh
 const HELP_LIGHT: &str = "The chart photo of the scene at the top, the values side by side below.\n\nCamera WB is the white balance the camera chose. If it was set to auto, a big jump means different light. Small differences are normal, auto white balance varies with the subject.\n\nLight value is the brightness from aperture, shutter speed and ISO. One step is one stop.";
 const HELP_FIT: &str = "Every photo gets the correction of the nearest chart photo, before or after it. If none is close enough in time, it stays uncorrected. You can also choose the chart by hand.\n\nΔE is the color distance between target and photo after correction: below 1 barely visible, from 3 clearly visible. The cross-check measures patches that were left out of the calculation.";
 const HELP_STEPS: &str = "These steps are everything Farbtreu sets. Cropping is not touched, the RAW file is never changed.\n\nFinishing is a matter of taste, not a correction: per photo it pulls the brightest areas to white and the darkest to black, plus contrast and sharpness. The preview shows an approximation.\n\nThe values are suggestions: after import, white balance, profile and lens correction are set on the sliders, take effect immediately, also on export, and can be changed there.\n\nThey are stored in an XMP file next to the RAW file and in a camera profile. “Show file contents” displays both.";
+const HELP_MATTE: &str = "The SELPHY prints semi-gloss or satin only from a memory card or USB flash drive, not over Wi-Fi.\n\n1. Insert the card into the printer.\n2. Setup → Print settings: Print Finish “Satin” or “Semi-gloss”, Image Optimize off, Borders “Borderless”. Brightness, Color Adjustment, Filter and Smooth Skin stay neutral.\n3. Print one sheet.\n\nThe printer forgets these settings when it is switched off. Calibrate this print by itself, its colors can differ from a glossy one.";
 const HELP_MOVE: &str = "1. Transfer the photos.\n2. Restart your raw editor so that it knows the camera profile.\n3. In the import dialog, set the develop settings to “None”, otherwise the preset overwrites all values. Then import.\n\nAlready imported? Select the photos and choose “Read Metadata from Files”.\n\nRAW and XMP files must stay together.";
 
 impl eframe::App for App {
