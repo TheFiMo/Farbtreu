@@ -253,6 +253,23 @@ The standard profile is too dull, the printed charts are too vivid, mostly in ye
 
 **Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. The measurement has not been repeated in daylight yet.
 
+## 13. Paper comparison
+
+Gray should stay gray in every light, so the paper white should be neutral and the surface free of glare. These values are predicted from the ICC profiles, not measured on finished charts:
+
+| Print | Paper tint (b\*, 0 is neutral) | Darkest gray (L\*, target 20) | Mean ΔE2000 to the target colors |
+|---|---|---|---|
+| **Saal Digital FineArt, Hahnemühle Photo Rag** | **−0.1** | 27 | **2.2** |
+| Canon SELPHY CP1500, at home | −3.1 | 23 | 2.6 |
+| Saal Digital photo print, matte | −4.7 | 21 | 3.2 |
+| Saal Digital Kunstdruck (ArtPrint) | −1.6 | 32 | 4.2 |
+| Saal Digital SoftTouch matte | −8.2 | 30 | 5.4 |
+| Saal Digital Art Line | −6.4 | 33 | 6.0 |
+
+The distance to the target colors is not the error in a photo, because Farbtreu works with the predicted colors, not with the targets. It shows how much of the intended color range the paper can reproduce.
+
+A bluish paper white often points to optical brighteners, which glow more in daylight than under LED light. Calibration removes a constant tint, but not one that changes with the light.
+
 ## Source files
 
 | File | Purpose |

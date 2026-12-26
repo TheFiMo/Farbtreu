@@ -31,6 +31,27 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 - **Standard output**: temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your raw editor.
 - **Library backup** to a folder of your choice, for example in the cloud, shared between your computers.
 
+## Why use a chart, and which one?
+
+**What you gain:** neutral white balance in every light, lively and believable colors, and the same look across a whole series. No guessing with sliders. One photo of the chart per scene is enough.
+
+**Four ways to get there, best accuracy first:**
+
+| Way | Rough cost | What to expect |
+|---|---|---|
+| **1. Buy a chart**: ColorChecker or SpyderCheckr | from about 80 € | Most accurate. Works right away, no calibration needed |
+| **2. Order a print** on matte fine art paper from a photo lab | about 5 € plus 5 € shipping | **Best value.** Neutral paper and a well-fitting color profile. Its accuracy in photos has not been measured yet |
+| **3. Print it yourself** on a photo printer within reach | the price of one photo print | With a gray reference, it cuts the color error of the camera JPEG in half. Look online for an ICC profile that matches your printer **and** paper |
+| **4. Order a standard matte photo print** | well under 1 € plus shipping | Fine as a spare. The paper is slightly bluish |
+
+**Calibrate every print once** (ways 2 to 4). Use the best reference you can get:
+
+1. **A ColorChecker or SpyderCheckr**, borrowed is fine: put it next to your print in even daylight, take one photo, and Farbtreu transfers all 24 colors.
+2. **A neutral gray or white balance card**: one click corrects the color cast. This is enough for most people.
+3. **White PTFE thread seal tape** in several layers: the same, for the price of a coffee.
+
+**Ordering from a lab:** in **Charts → Print** choose "Photo lab" and the lab's ICC profile for exactly this paper, save the PNG and order it as a 10 × 15 cm print. Switch off image enhancement and make sure nothing is cropped. Several prints from the same order can share one calibration. The [paper comparison](docs/how-it-works.md#13-paper-comparison) shows what to look for.
+
 ## Install
 
 **Windows 10/11 (64-bit):** download `Farbtreu-1.6.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
@@ -74,27 +95,6 @@ The derivation, the white balance solver, the camera profile and the print compe
 
 **Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
 
-## Which print to choose
-
-**Recommended: a fine art print from a photo lab, on matte cotton paper.** Gray should stay gray in every light, so the paper white should be neutral and the surface free of glare. These are the values predicted from the ICC profiles of four papers:
-
-| Print | Paper tint (b\*, 0 is neutral) | Darkest gray (L\*, target 20) | Mean distance to the target colors (ΔE2000) |
-|---|---|---|---|
-| **Saal Digital FineArt, Hahnemühle Photo Rag** | **−0.1** | 27 | **2.2** |
-| Canon SELPHY CP1500, at home | −3.1 | 23 | 2.6 |
-| Saal Digital Art Line | −6.4 | 33 | not compared |
-| Saal Digital SoftTouch matte | −8.2 | 30 | 5.4 |
-
-A bluish paper white often points to optical brighteners, which glow more in daylight than under LED light. Calibration removes a constant tint, but not one that changes with the light. The SELPHY print remains the quick and cheap option.
-
-To order one:
-
-1. In **Charts → Print**, choose "Photo lab" and the lab's ICC profile for exactly this paper.
-2. Save the PNG and order it as a 10 × 15 cm print. Switch off automatic image enhancement and check that no marker is cropped.
-3. Calibrate the print like any other. The profile only predicts the colors.
-
-These numbers are predictions. A chart on Photo Rag has not been measured yet.
-
 ## Accuracy: what to expect
 
 ### Is a home-printed chart good enough?
@@ -114,34 +114,13 @@ This was tested with a new ColorChecker Passport, side by side in the same photo
 | Standard camera profile, white balance set perfectly on the ColorChecker's gray patches | 2.8 |
 | The ColorChecker itself | 2.1 |
 
-What do these numbers mean? As a rough guide, it depends on the color and the viewer:
+As a rough guide, a difference below 1 is practically invisible, 1 to 3 is hard to notice, and above 6 it becomes increasingly obvious.
 
-| ΔE2000 | What you see |
-|---|---|
-| below 1 | practically nothing |
-| 1 to 3 | a slight difference, hard to notice unless both versions are side by side |
-| 3 to 6 | visible side by side, rarely noticed in a single photo |
-| above 6 | increasingly obvious |
+- **The gray reference brings the biggest gain** on a print and costs next to nothing.
+- **The standard camera profile looks good here because its white balance was perfect**: it was set on the very chart it was tested on. In a real scene there is rarely a neutral surface to click on.
+- **Similar error, different picture:** the standard profile reaches only 92 % of the true color intensity, the printed charts 106 to 116 %, the ColorChecker 100 %. That is why photos corrected with the print look more vivid, sometimes a little too much in yellow and orange.
 
-**So a good ICC profile and a calibrated gray patch are probably all you need.** The gray reference costs next to nothing and brings the biggest single gain on the print. The fan deck improves the numbers a little more, but in the photo at the top of this page the difference is only ΔE 0.6 on average, which is practically invisible. Without the gray reference, the same photo turns visibly yellower (ΔE 2.1).
-
-**White balance does most of the work, and it is the hard part.** The 2.8 of the standard camera profile is a best case: its white balance was set on the gray patches of the very ColorChecker it was tested on. In a real scene there is rarely a neutral surface to click on, and judging it by eye is what this project wants to avoid. With the same perfect white balance, the printed charts reach 2.9 to 3.5.
-
-**A similar error does not mean a similar picture.** The two miss in opposite directions:
-
-| Correction | Color intensity (chroma, true value = 100 %) |
-|---|---|
-| Standard camera profile | 92 % (duller, green only 79 %) |
-| Home-printed charts | 106 to 116 % (more vivid, yellow 120 to 140 %) |
-| ColorChecker | 100 % |
-
-That is why photos corrected with the printed chart look clearly more vivid. The truth lies in between. If you own a ColorChecker, calibrate your print against it once.
-
-Part of the JPEG's error is not a mistake either: the camera adds contrast and keeps some of the warm light on purpose.
-
-The largest remaining errors are strong yellows and oranges, which come out too saturated.
-
-This is one printer, one print, one camera and one warm LED lamp (about 2500 K), averaged over six photos. The same test in daylight is still to come. Details: [How it works](docs/how-it-works.md#12-comparison-with-a-colorchecker).
+This is one printer, a few prints, one camera and one warm LED lamp (about 2500 K), averaged over six photos. The same test in daylight is still to come. Details: [How it works](docs/how-it-works.md#12-comparison-with-a-colorchecker).
 
 ### Good to know
 
