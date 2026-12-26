@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-12-26)
+
+- Marks use the keys common in raw editors: P keeper, X goner, U unmark. A divider is now placed with D
+
 ## 1.3.0 (2026-12-26)
 
 - Datacolor SpyderCheckr: SpyderCheckr 24 and the right half of the SpyderCheckr and SpyderCheckr Photo are found and evaluated

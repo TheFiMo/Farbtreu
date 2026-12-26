@@ -1382,7 +1382,7 @@ impl App {
         });
         let order = self.listed();
         if order.is_empty() && !self.paths.is_empty() {
-            note(ui, "No photo with this mark. Keys: K keeper, G goner, U remove the mark.");
+            note(ui, "No photo with this mark. Keys: P keeper, X goner, U remove the mark.");
         }
         self.list_keys(ui, &order, false);
         // heading at every change of chart: (photo or none, first photo of the block, number in the block)
@@ -1794,7 +1794,7 @@ impl App {
                     let k = ui.interact(b, ui.id().with(("from here", i)), egui::Sense::click());
                     p.rect_filled(b, 6.0, if k.hovered() { ACCENT } else { Color32::from_gray(74) });
                     p.text(b.center(), egui::Align2::CENTER_CENTER, "from here", font(12.0), if k.hovered() { Color32::from_gray(16) } else { Color32::from_gray(230) });
-                    if k.on_hover_text("Different light from here on: takes this and the following photos out of the scene (key X)").clicked() {
+                    if k.on_hover_text("Different light from here on: takes this and the following photos out of the scene (key D)").clicked() {
                         cut = Some(i);
                     }
                 }
@@ -1975,7 +1975,7 @@ impl App {
                 to = Some(Some(None));
             }
             auto = ui.button("Automatic").on_hover_text("Drop all manual dividers and assignments (key A)").clicked();
-            cut = ui.add_enabled(n > 0, egui::Button::new("Split here")).on_hover_text("Different light from the first selected photo on (key X)").clicked();
+            cut = ui.add_enabled(n > 0, egui::Button::new("Split here")).on_hover_text("Different light from the first selected photo on (key D)").clicked();
             back = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).on_hover_text("Undo the last assignment (Ctrl+Z)").clicked();
             if !odd.is_empty() {
                 show_odd = ui.link(RichText::new(format!("{}× different light?", odd.len())).color(WARN)).on_hover_text("Selects the photos for which the camera measured clearly different light than at the chart. Only a suspicion, nothing is assigned by itself.").clicked();
@@ -2044,7 +2044,7 @@ impl App {
         if self.sel.is_empty() || ui.input(|x| x.modifiers.any()) {
             return;
         }
-        if let Some((_, f)) = [(Key::K, 1), (Key::G, -1), (Key::U, 0)].into_iter().find(|x| hit(Modifiers::NONE, x.0)) {
+        if let Some((_, f)) = [(Key::P, 1), (Key::X, -1), (Key::U, 0)].into_iter().find(|x| hit(Modifiers::NONE, x.0)) {
             self.set_flag(order, f);
         }
         if !assign {
@@ -2060,7 +2060,7 @@ impl App {
         if hit(Modifiers::NONE, Key::A) {
             self.want_auto();
         }
-        if hit(Modifiers::NONE, Key::X) {
+        if hit(Modifiers::NONE, Key::D) {
             // from the earliest one if several photos are selected
             if let Some(i) = order.iter().copied().find(|i| self.sel.contains(i)) {
                 self.split(i);
@@ -2212,7 +2212,7 @@ impl App {
     fn mark_buttons(&mut self, ui: &mut Ui, i: usize) {
         let f = self.flag(i);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            for (v, t, h) in [(-1, "Goner", "Mark as goner and go to the next photo (key G). Nothing is deleted"), (1, "Keeper", "Mark as keeper and go to the next photo (key K)")] {
+            for (v, t, h) in [(-1, "Goner", "Mark as goner and go to the next photo (key X). Nothing is deleted"), (1, "Keeper", "Mark as keeper and go to the next photo (key P)")] {
                 let on = f == Some(v);
                 if ui.add(egui::Button::new(format!("{}{t}", if !on { "" } else if v == 1 { "✔ " } else { "✖ " })).selected(on)).on_hover_text(format!("{h}. Click again or press U to remove the mark.")).clicked() {
                     self.sel = HashSet::from([i]);
@@ -3360,7 +3360,7 @@ const FIELDS: [(&str, &str); 6] = [
 const HELP_HAND: &str = "For photos without a chart. Click something with the eyedropper that is gray or white in reality: a gray card, concrete, paper. Or enter temperature and tint.\n\nIf only another photo from the same light shows something neutral, measure it there. Then select the other photos and choose “Use … again”.\n\nThis removes the color cast, but unlike a chart it does not correct single hues. As soon as a chart applies to the photo, the chart counts.";
 const HELP_PICK: &str = "Only needed if you set the white balance yourself with the eyedropper. The patch has a small, known color cast, and this change compensates it. If you use the values from Farbtreu, there is nothing to do.";
 const HELP_CHECK: &str = "The blue outline marks the patch with the smallest color cast. Click it with the white balance eyedropper in other programs. White 95 and gray 20 are ruled out, they are too bright and too dark.\n\nR and B show how far red and blue deviate from the neutral gray reference. One photo measures this to about 1 %.\n\nFarbtreu itself uses all gray patches with their measured values. No reprint is needed for that.";
-const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same light. A chart photo applies to the photos shortly before and after it. Between two charts the nearer one counts. Numbers in parentheses have no chart yet.\n\nPlace a divider: click the bar or a pause. A new scene starts to its right.\nMove a divider: drag the handle sideways.\nRemove a divider: drag the handle up.\n\nA scene without a chart, but the same light as next door? Click the scene and take over the chart on the right, or drag a chart photo onto it.\n\nSeveral charts in one scene? The one with the smallest ΔE is used, on the right you can choose another.\n\nKeys: 1 to 9 scene, 0 no correction, A all automatic, X divider before the selected photo, arrows to browse, Shift+arrows to extend, Ctrl+Z undo.";
+const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same light. A chart photo applies to the photos shortly before and after it. Between two charts the nearer one counts. Numbers in parentheses have no chart yet.\n\nPlace a divider: click the bar or a pause. A new scene starts to its right.\nMove a divider: drag the handle sideways.\nRemove a divider: drag the handle up.\n\nA scene without a chart, but the same light as next door? Click the scene and take over the chart on the right, or drag a chart photo onto it.\n\nSeveral charts in one scene? The one with the smallest ΔE is used, on the right you can choose another.\n\nKeys: 1 to 9 scene, 0 no correction, A all automatic, D divider before the selected photo, arrows to browse, Shift+arrows to extend, Ctrl+Z undo.";
 const HELP_LIGHT: &str = "The chart photo of the scene at the top, the values side by side below.\n\nCamera WB is the white balance the camera chose. If it was set to auto, a big jump means different light. Small differences are normal, auto white balance varies with the subject.\n\nLight value is the brightness from aperture, shutter speed and ISO. One step is one stop.";
 const HELP_FIT: &str = "Every photo gets the correction of the nearest chart photo, before or after it. If none is close enough in time, it stays uncorrected. You can also choose the chart by hand.\n\nΔE is the color distance between target and photo after correction: below 1 barely visible, from 3 clearly visible. The cross-check measures patches that were left out of the calculation.";
 const HELP_STEPS: &str = "These steps are everything Farbtreu sets. Cropping is not touched, the RAW file is never changed.\n\nFinishing is a matter of taste, not a correction: per photo it pulls the brightest areas to white and the darkest to black, plus contrast and sharpness. The preview shows an approximation.\n\nThe values are suggestions: after import, white balance, profile and lens correction are set on the sliders, take effect immediately, also on export, and can be changed there.\n\nThey are stored in an XMP file next to the RAW file and in a camera profile. “Show file contents” displays both.";
