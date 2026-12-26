@@ -1,0 +1,964 @@
+//! Rechenkern: RAW -> Kamera-RGB, Chart finden, Felder messen, Matrix und Kameraprofil berechnen.
+use crate::chart::{B, Chart, E, H, HB, M, PASSPORT, PATCH, passport, positions};
+use crate::marker::MARKER;
+use rayon::prelude::*;
+
+pub type V3 = [f64; 3];
+pub type M3 = [[f64; 3]; 3];
+pub const D50: V3 = [0.96422, 1.0, 0.82521];
+/// Lineares sRGB -> XYZ, nach Bradford auf D50 angepasst.
+pub const RGB_XYZ: M3 = [[0.4360747, 0.3850649, 0.1430804], [0.2225045, 0.7168786, 0.0606169], [0.0139322, 0.0971045, 0.7141733]];
+
+// ---------- kleine Mathematik ----------
+pub fn mv(m: &M3, v: V3) -> V3 {
+    std::array::from_fn(|i| (0..3).map(|j| m[i][j] * v[j]).sum())
+}
+pub fn mm(a: &M3, b: &M3) -> M3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+}
+pub fn diag(v: V3) -> M3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| if i == j { v[i] } else { 0.0 }))
+}
+/// Gauss mit Pivotsuche. `None` bei singulaerer Matrix.
+pub fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
+    let n = b.len();
+    for i in 0..n {
+        let p = (i..n).max_by(|&x, &y| a[x][i].abs().total_cmp(&a[y][i].abs()))?;
+        if a[p][i].abs() < 1e-14 {
+            return None;
+        }
+        a.swap(i, p);
+        b.swap(i, p);
+        for r in i + 1..n {
+            let f = a[r][i] / a[i][i];
+            for c in i..n {
+                a[r][c] -= f * a[i][c];
+            }
+            b[r] -= f * b[i];
+        }
+    }
+    for i in (0..n).rev() {
+        b[i] = (b[i] - (i + 1..n).map(|c| a[i][c] * b[c]).sum::<f64>()) / a[i][i];
+    }
+    Some(b)
+}
+/// Kleinste Quadrate ueber die Normalgleichungen.
+fn lstsq(rows: &[Vec<f64>], y: &[f64]) -> Option<Vec<f64>> {
+    let n = rows.first()?.len();
+    let a = (0..n).map(|i| (0..n).map(|j| rows.iter().map(|r| r[i] * r[j]).sum()).collect()).collect();
+    solve(a, (0..n).map(|i| rows.iter().zip(y).map(|(r, y)| r[i] * y).sum()).collect())
+}
+pub fn inv(m: &M3) -> Option<M3> {
+    let a: Vec<Vec<f64>> = m.iter().map(|r| r.to_vec()).collect();
+    let c: Vec<Vec<f64>> = (0..3).map(|j| solve(a.clone(), (0..3).map(|i| f64::from(i == j)).collect())).collect::<Option<_>>()?;
+    Some(std::array::from_fn(|i| std::array::from_fn(|j| c[j][i])))
+}
+
+// ---------- Farbe ----------
+pub fn lab_xyz(l: V3) -> V3 {
+    let f = |t: f64| if t > 6.0 / 29.0 { t.powi(3) } else { (t - 4.0 / 29.0) * 108.0 / 841.0 };
+    let y = (l[0] + 16.0) / 116.0;
+    [f(y + l[1] / 500.0) * D50[0], f(y), f(y - l[2] / 200.0) * D50[2]]
+}
+pub fn xyz_lab(x: V3) -> V3 {
+    let f = |t: f64| if t > 216.0 / 24389.0 { t.cbrt() } else { t * 841.0 / 108.0 + 4.0 / 29.0 };
+    let (a, b, c) = (f(x[0] / D50[0]), f(x[1]), f(x[2] / D50[2]));
+    [116.0 * b - 16.0, 500.0 * (a - b), 200.0 * (b - c)]
+}
+pub fn lab_rgb(l: V3) -> V3 {
+    mv(&inv(&RGB_XYZ).unwrap_or(RGB_XYZ), lab_xyz(l))
+}
+pub fn encode(v: f64) -> f64 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+}
+pub fn de2000(p: V3, q: V3) -> f64 {
+    let c7 = |c: f64| (c.powi(7) / (c.powi(7) + 25f64.powi(7))).sqrt();
+    let cm = (p[1].hypot(p[2]) + q[1].hypot(q[2])) / 2.0;
+    let g = 1.5 - 0.5 * c7(cm);
+    let (a1, a2) = (p[1] * g, q[1] * g);
+    let (c1, c2) = (a1.hypot(p[2]), a2.hypot(q[2]));
+    let hue = |b: f64, a: f64| if a == 0.0 && b == 0.0 { 0.0 } else { b.atan2(a).to_degrees().rem_euclid(360.0) };
+    let (h1, h2) = (hue(p[2], a1), hue(q[2], a2));
+    let mut dh = h2 - h1;
+    let mut hm = (h1 + h2) / 2.0;
+    if c1 * c2 == 0.0 {
+        dh = 0.0;
+        hm = h1 + h2;
+    } else if dh.abs() > 180.0 {
+        dh -= 360.0 * dh.signum();
+        hm = (hm + 180.0) % 360.0;
+    }
+    let (l, c) = ((p[0] + q[0]) / 2.0, (c1 + c2) / 2.0);
+    let cs = |x: f64| x.to_radians().cos();
+    let t = 1.0 - 0.17 * cs(hm - 30.0) + 0.24 * cs(2.0 * hm) + 0.32 * cs(3.0 * hm + 6.0) - 0.2 * cs(4.0 * hm - 63.0);
+    let sl = 1.0 + 0.015 * (l - 50.0).powi(2) / (20.0 + (l - 50.0).powi(2)).sqrt();
+    let (sc, sh) = (1.0 + 0.045 * c, 1.0 + 0.015 * c * t);
+    let rt = -2.0 * c7(c) * (60.0 * (-((hm - 275.0) / 25.0).powi(2)).exp()).to_radians().sin();
+    let (x, y, z) = ((q[0] - p[0]) / sl, (c2 - c1) / sc, 2.0 * (c1 * c2).sqrt() * (dh / 2.0).to_radians().sin() / sh);
+    (x * x + y * y + z * z + rt * y * z).sqrt()
+}
+
+// ---------- RAW ----------
+/// Lineares Kamera-RGB in halber Aufloesung (ein Pixel je 2x2-Bayerblock), 0..1.
+pub struct Half {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<[f32; 3]>,
+    /// Exif-Orientierung 1..8
+    pub orient: u16,
+    pub model: String,
+}
+pub fn load_half(bytes: &[u8]) -> Result<Half, String> {
+    let r = craft_raw::decode(bytes).map_err(|e| e.to_string())?;
+    let craft_raw::RawData::U16(d) = &r.data else { return Err("RAW mit Fliesskommadaten wird nicht unterstuetzt".into()) };
+    let cfa = r.cfa.as_ref().filter(|c| c.width == 2 && c.height == 2 && r.cpp == 1).ok_or("Nur Kameras mit Bayer-Sensor werden unterstuetzt")?;
+    let a = r.active_area;
+    let (w, h) = (a.width / 2, a.height / 2);
+    let white = r.white_at(0);
+    let ch: Vec<usize> = (0..4).map(|i| (cfa.color_at(a.x + i % 2, a.y + i / 2) as usize).min(2)).collect();
+    let mut px = vec![[0f32; 3]; w * h];
+    px.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for (x, p) in row.iter_mut().enumerate() {
+            let mut n = [0f32; 3];
+            for (i, &c) in ch.iter().enumerate() {
+                let (sx, sy) = (2 * x + i % 2, 2 * y + i / 2);
+                let b = r.black.at(sx, sy, 0, 1);
+                p[c] += (f32::from(d[(a.y + sy) * r.width + a.x + sx]) - b) / (white - b);
+                n[c] += 1.0;
+            }
+            for c in 0..3 {
+                p[c] /= n[c].max(1.0);
+            }
+        }
+    });
+    Ok(Half { w, h, px, orient: r.orientation.to_exif(), model: r.camera.model.clone().unwrap_or_default() })
+}
+
+// ---------- Marker finden ----------
+pub struct Gray {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<u8>,
+}
+impl Gray {
+    pub fn from_half(b: &Half) -> Gray {
+        let mut s: Vec<f32> = b.px.iter().step_by(37).map(|p| p[1]).collect();
+        s.sort_by(f32::total_cmp);
+        let top = s[(s.len() - 1) * 999 / 1000].max(1e-4);
+        Gray { w: b.w, h: b.h, px: b.px.par_iter().map(|p| ((p[1] / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8).collect() }
+    }
+    fn at(&self, x: f64, y: f64) -> f64 {
+        let (x, y) = (x.clamp(0.0, self.w as f64 - 1.001), y.clamp(0.0, self.h as f64 - 1.001));
+        let (i, j) = (x as usize, y as usize);
+        let (u, v) = (x - i as f64, y - j as f64);
+        let p = |a: usize, b: usize| f64::from(self.px[b * self.w + a]);
+        (p(i, j) * (1.0 - u) + p(i + 1, j) * u) * (1.0 - v) + (p(i, j + 1) * (1.0 - u) + p(i + 1, j + 1) * u) * v
+    }
+}
+type P2 = [f64; 2];
+/// Homographie a -> b, kleinste Quadrate.
+fn homography(a: &[P2], b: &[P2]) -> Option<M3> {
+    let norm = |p: &[P2]| {
+        let n = p.len() as f64;
+        let (cx, cy) = (p.iter().map(|q| q[0]).sum::<f64>() / n, p.iter().map(|q| q[1]).sum::<f64>() / n);
+        let s = p.iter().map(|q| (q[0] - cx).hypot(q[1] - cy)).sum::<f64>() / n;
+        (cx, cy, s.max(1e-9))
+    };
+    let (na, nb) = (norm(a), norm(b));
+    let (mut rows, mut y) = (vec![], vec![]);
+    for (p, q) in a.iter().zip(b) {
+        let (x, v) = ((p[0] - na.0) / na.2, (p[1] - na.1) / na.2);
+        let (s, t) = ((q[0] - nb.0) / nb.2, (q[1] - nb.1) / nb.2);
+        rows.push(vec![x, v, 1.0, 0.0, 0.0, 0.0, -s * x, -s * v]);
+        y.push(s);
+        rows.push(vec![0.0, 0.0, 0.0, x, v, 1.0, -t * x, -t * v]);
+        y.push(t);
+    }
+    let h = lstsq(&rows, &y)?;
+    let hn = [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1.0]];
+    let ta = [[1.0 / na.2, 0.0, -na.0 / na.2], [0.0, 1.0 / na.2, -na.1 / na.2], [0.0, 0.0, 1.0]];
+    let tb = [[nb.2, 0.0, nb.0], [0.0, nb.2, nb.1], [0.0, 0.0, 1.0]];
+    Some(mm(&tb, &mm(&hn, &ta)))
+}
+pub fn project(h: &M3, p: P2) -> P2 {
+    let v = mv(h, [p[0], p[1], 1.0]);
+    [v[0] / v[2], v[1] / v[2]]
+}
+
+/// Viereck einer dunklen Flaeche aus ihren Randpunkten, im Uhrzeigersinn (Bildkoordinaten).
+fn quad(p: &[P2]) -> Option<[P2; 4]> {
+    let n = p.len() as f64;
+    let c = [p.iter().map(|q| q[0]).sum::<f64>() / n, p.iter().map(|q| q[1]).sum::<f64>() / n];
+    let far = |o: P2| p.iter().copied().max_by(|a, b| (a[0] - o[0]).hypot(a[1] - o[1]).total_cmp(&(b[0] - o[0]).hypot(b[1] - o[1])));
+    let a = far(c)?;
+    let b = far(a)?;
+    let side = |q: &P2| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+    let r = p.iter().copied().max_by(|x, y| side(x).total_cmp(&side(y)))?;
+    let l = p.iter().copied().min_by(|x, y| side(x).total_cmp(&side(y)))?;
+    let d = (b[0] - a[0]).hypot(b[1] - a[1]);
+    // beide Seiten der Diagonale muessen aehnlich weit ausladen, sonst kein Viereck
+    let (u, v) = (side(&r) / d / d, -side(&l) / d / d);
+    (u > 0.12 && v > 0.12 && u / v < 3.0 && v / u < 3.0).then_some([a, l, b, r])
+}
+
+/// Verfeinert die Ecken: Kantenlage quer zu jeder Seite suchen, Geraden anpassen, schneiden.
+fn refine(g: &Gray, q: [P2; 4]) -> Option<[P2; 4]> {
+    let mut lines = [[0.0; 3]; 4];
+    for (i, line) in lines.iter_mut().enumerate() {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let nrm = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+        let r = (len / 14.0).clamp(1.5, 6.0);
+        let mut pts: Vec<P2> = vec![];
+        for k in 0..24 {
+            let t = 0.12 + 0.76 * f64::from(k) / 23.0;
+            let c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            let (mut sw, mut sp) = (0.0, 0.0);
+            let m = 12;
+            for s in -m..=m {
+                let o = f64::from(s) / f64::from(m) * r;
+                let e = r / f64::from(m);
+                let v = |o: f64| g.at(c[0] + nrm[0] * o, c[1] + nrm[1] * o);
+                let w = (v(o + e) - v(o - e)).abs().powi(2);
+                sw += w;
+                sp += w * o;
+            }
+            if sw > 25.0 {
+                pts.push([c[0] + nrm[0] * sp / sw, c[1] + nrm[1] * sp / sw]);
+            }
+        }
+        if pts.len() < 8 {
+            return None;
+        }
+        for _ in 0..2 {
+            let n = pts.len() as f64;
+            let c = [pts.iter().map(|p| p[0]).sum::<f64>() / n, pts.iter().map(|p| p[1]).sum::<f64>() / n];
+            let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
+            for p in &pts {
+                let (x, y) = (p[0] - c[0], p[1] - c[1]);
+                xx += x * x;
+                xy += x * y;
+                yy += y * y;
+            }
+            let th = 0.5 * (2.0 * xy).atan2(xx - yy);
+            let nn = [-th.sin(), th.cos()];
+            *line = [nn[0], nn[1], nn[0] * c[0] + nn[1] * c[1]];
+            let mut d: Vec<f64> = pts.iter().map(|p| (p[0] * nn[0] + p[1] * nn[1] - line[2]).abs()).collect();
+            let copy = d.clone();
+            d.sort_by(f64::total_cmp);
+            let lim = d[d.len() / 2] * 3.0 + 0.05;
+            pts = pts.into_iter().zip(copy).filter(|(_, e)| *e <= lim).map(|(p, _)| p).collect();
+        }
+    }
+    let mut out = [[0.0; 2]; 4];
+    for i in 0..4 {
+        let (a, b) = (lines[(i + 3) % 4], lines[i]);
+        let det = a[0] * b[1] - a[1] * b[0];
+        if det.abs() < 0.2 {
+            return None;
+        }
+        out[i] = [(a[2] * b[1] - a[1] * b[2]) / det, (a[0] * b[2] - a[2] * b[0]) / det];
+        if (out[i][0] - q[i][0]).hypot(out[i][1] - q[i][1]) > 8.0 {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Liest die Markernummer. Rueckgabe: Nummer und Ecken ab oben links im Uhrzeigersinn.
+fn read_marker(g: &Gray, q: [P2; 4]) -> Option<(usize, [P2; 4])> {
+    let h = homography(&[[0.0, 0.0], [6.0, 0.0], [6.0, 6.0], [0.0, 6.0]], &q)?;
+    let mut c = [[0.0; 6]; 6];
+    for (y, row) in c.iter_mut().enumerate() {
+        for (x, v) in row.iter_mut().enumerate() {
+            for k in 0..9 {
+                let p = project(&h, [x as f64 + 0.3 + 0.2 * f64::from(k % 3), y as f64 + 0.3 + 0.2 * f64::from(k / 3)]);
+                *v += g.at(p[0], p[1]) / 9.0;
+            }
+        }
+    }
+    let (lo, hi) = c.iter().flatten().fold((255f64, 0f64), |(a, b), &v| (a.min(v), b.max(v)));
+    if hi - lo < 40.0 {
+        return None;
+    }
+    let bit = |x: usize, y: usize| c[y][x] > (lo + hi) / 2.0;
+    if (0..6).any(|i| bit(i, 0) || bit(i, 5) || bit(0, i) || bit(5, i)) {
+        return None;
+    }
+    for r in 0..4 {
+        let mut code = 0u16;
+        for y in 0..4 {
+            for x in 0..4 {
+                let (u, v) = [(x, y), (3 - y, x), (3 - x, 3 - y), (y, 3 - x)][r];
+                code = code << 1 | u16::from(bit(u + 1, v + 1));
+            }
+        }
+        if let Some(id) = MARKER.iter().position(|&m| m == code) {
+            return Some((id, std::array::from_fn(|i| q[(i + r) % 4])));
+        }
+    }
+    None
+}
+
+/// Gefundenes Chart: Seriennummer und je Haelfte eine Homographie Chart-px -> Bild-px.
+#[derive(Clone)]
+pub struct Found {
+    pub serial: u32,
+    pub hs: [M3; 2],
+    pub markers: usize,
+}
+/// Das am besten sichtbare Chart.
+pub fn find_chart(g: &Gray) -> Option<Found> {
+    let mut v = find_charts(g);
+    v.sort_by_key(|f| std::cmp::Reverse(f.markers));
+    v.into_iter().next()
+}
+/// Alle eigenen Charts im Bild.
+pub fn find_charts(g: &Gray) -> Vec<Found> {
+    let (w, h) = (g.w, g.h);
+    let mut sum = vec![0u32; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut s = 0;
+        for x in 0..w {
+            s += u32::from(g.px[y * w + x]);
+            sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1].wrapping_add(s);
+        }
+    }
+    let hits: Vec<(usize, [P2; 4])> = [12usize, 32, 80]
+        .into_par_iter()
+        .flat_map_iter(|r| {
+            // adaptive Schwelle, dann zusammenhaengende dunkle Flaechen
+            let mut dark = vec![false; w * h];
+            dark.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+                let (y0, y1) = (y.saturating_sub(r), (y + r + 1).min(h));
+                for (x, d) in row.iter_mut().enumerate() {
+                    let (x0, x1) = (x.saturating_sub(r), (x + r + 1).min(w));
+                    let s = |a: usize, b: usize| sum[b * (w + 1) + a];
+                    let t = s(x1, y1).wrapping_sub(s(x0, y1)).wrapping_sub(s(x1, y0)).wrapping_add(s(x0, y0));
+                    *d = (u32::from(g.px[y * w + x]) + 7) * ((x1 - x0) * (y1 - y0)) as u32 <= t;
+                }
+            });
+            let mut out = vec![];
+            let mut stack = vec![];
+            let mut edge: Vec<P2> = vec![];
+            for i in 0..w * h {
+                if !dark[i] {
+                    continue;
+                }
+                dark[i] = false;
+                stack.push(i);
+                edge.clear();
+                let (mut n, mut bx) = (0usize, [w, h, 0, 0]);
+                // Randpunkte: erster und letzter Pixel je Zeile genuegen fuer die Huelle
+                let mut rows: std::collections::HashMap<usize, (usize, usize)> = Default::default();
+                while let Some(p) = stack.pop() {
+                    let (x, y) = (p % w, p / w);
+                    n += 1;
+                    bx = [bx[0].min(x), bx[1].min(y), bx[2].max(x), bx[3].max(y)];
+                    let e = rows.entry(y).or_insert((x, x));
+                    *e = (e.0.min(x), e.1.max(x));
+                    for (ok, q) in [(x > 0, p.wrapping_sub(1)), (x + 1 < w, p + 1), (y > 0, p.wrapping_sub(w)), (y + 1 < h, p + w)] {
+                        if ok && dark[q] {
+                            dark[q] = false;
+                            stack.push(q);
+                        }
+                    }
+                }
+                let (bw, bh) = (bx[2] - bx[0] + 1, bx[3] - bx[1] + 1);
+                if bw < 12 || bh < 12 || bw > w / 3 || bh > h / 3 || bw > 3 * bh || bh > 3 * bw || n * 5 < bw * bh {
+                    continue;
+                }
+                edge.extend(rows.iter().flat_map(|(&y, &(a, b))| [[a as f64, y as f64], [b as f64, y as f64]]));
+                if let Some(m) = quad(&edge).and_then(|q| refine(g, q)).and_then(|q| read_marker(g, q)) {
+                    out.push(m);
+                }
+            }
+            out
+        })
+        .collect();
+    // je Seriennummer 8 Marker: 0-3 linke, 4-7 rechte Haelfte
+    let mut all: Vec<Found> = vec![];
+    for s in 0..31 {
+        let mut hs = [[[0.0; 3]; 3]; 2];
+        let mut markers = 0;
+        let ok = (0..2).all(|half| {
+            let (mut a, mut b) = (vec![], vec![]);
+            for k in 0..4 {
+                let Some((_, q)) = hits.iter().find(|(id, _)| *id == s * 8 + half * 4 + k) else { continue };
+                let (e, m, hb, hh) = (E as f64, M as f64, HB as f64, H as f64);
+                let o = [[e, e], [hb - e - m, e], [hb - e - m, hh - e - m], [e, hh - e - m]][k];
+                let x = o[0] + half as f64 * hb - 0.5;
+                let y = o[1] - 0.5;
+                a.extend([[x, y], [x + m, y], [x + m, y + m], [x, y + m]]);
+                b.extend(*q);
+            }
+            let Some(hm) = (a.len() >= 12).then(|| homography(&a, &b)).flatten() else { return false };
+            let err = a.iter().map(|p| project(&hm, *p)).zip(&b).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).sum::<f64>() / a.len() as f64;
+            hs[half] = hm;
+            markers += a.len() / 4;
+            err < 4.0
+        });
+        if ok {
+            all.push(Found { serial: s as u32 + 1, hs, markers });
+        }
+    }
+    all
+}
+
+// ---------- ColorChecker mit 24 Feldern (Passport) ----------
+/// Sucht einfarbige, aehnlich grosse Flaechen, legt ein 6x4-Raster darueber und prueft die Farben.
+pub fn find_passport(b: &Half) -> Option<Found> {
+    let k = (b.w.max(b.h) / 1300).max(1);
+    let (w, h) = (b.w / k, b.h / k);
+    if w < 40 || h < 40 {
+        return None;
+    }
+    let mut s: Vec<f32> = b.px.iter().step_by(41).map(|p| p[1]).collect();
+    s.sort_by(f32::total_cmp);
+    let top = s[(s.len() - 1) * 995 / 1000].max(1e-4);
+    let small: Vec<[f32; 3]> = (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let mut c = [0f32; 3];
+            for j in 0..k * k {
+                let p = b.px[(i / w * k + j / k) * b.w + i % w * k + j % k];
+                (0..3).for_each(|n| c[n] += p[n]);
+            }
+            c.map(|v| v / (k * k) as f32)
+        })
+        .collect();
+    let enc: Vec<[f32; 3]> = small.par_iter().map(|p| p.map(|v| (v / top).clamp(0.0, 1.0).powf(1.0 / 2.2))).collect();
+    let mut flat: Vec<bool> = (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            x > 0 && y > 0 && x + 1 < w && y + 1 < h && (0..3).all(|n| (enc[i + 1][n] - enc[i - 1][n]).abs() < 0.045 && (enc[i + w][n] - enc[i - w][n]).abs() < 0.045)
+        })
+        .collect();
+    // einfarbige Flaechen: Mitte und Kantenlaenge
+    let mut blobs: Vec<(P2, f64)> = vec![];
+    let mut stack = vec![];
+    for i in 0..w * h {
+        if !flat[i] {
+            continue;
+        }
+        flat[i] = false;
+        stack.push(i);
+        let (mut n, mut sx, mut sy, mut bx) = (0usize, 0usize, 0usize, [w, h, 0, 0]);
+        while let Some(p) = stack.pop() {
+            let (x, y) = (p % w, p / w);
+            n += 1;
+            sx += x;
+            sy += y;
+            bx = [bx[0].min(x), bx[1].min(y), bx[2].max(x), bx[3].max(y)];
+            for q in [p - 1, p + 1, p - w, p + w] {
+                if flat[q] {
+                    flat[q] = false;
+                    stack.push(q);
+                }
+            }
+        }
+        let (bw, bh) = (bx[2] - bx[0] + 1, bx[3] - bx[1] + 1);
+        if bw >= 5 && bh >= 5 && bw < w / 5 && bh < w / 5 && bw < 2 * bh && bh < 2 * bw && n * 100 > bw * bh * 42 {
+            blobs.push(([sx as f64 / n as f64, sy as f64 / n as f64], (n as f64).sqrt() + 2.0));
+        }
+    }
+    let refc = passport();
+    let labs: Vec<V3> = refc.patches.iter().map(|p| p.lab).collect();
+    let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
+    let sub = |a: P2, b: P2| [a[0] - b[0], a[1] - b[1]];
+    let len = |a: P2| a[0].hypot(a[1]);
+    let mut used = vec![false; blobs.len()];
+    let mut best: Option<(f64, M3)> = None;
+    for s in 0..blobs.len() {
+        if used[s] {
+            continue;
+        }
+        let (c, z) = blobs[s];
+        let near: Vec<usize> = (0..blobs.len()).filter(|&j| j != s && (0.6..1.6).contains(&(blobs[j].1 / z)) && (0.9..1.9).contains(&(len(sub(blobs[j].0, c)) / z))).collect();
+        for &a in &near {
+            for &d in &near {
+                let (u, v) = (sub(blobs[a].0, c), sub(blobs[d].0, c));
+                let (cross, dot) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+                if cross <= 0.0 || dot.abs() > 0.35 * cross || !(0.7..1.43).contains(&(len(u) / len(v))) || used[s] {
+                    continue;
+                }
+                // Raster wachsen lassen; Schritte folgen der Perspektive
+                let mut grid: std::collections::BTreeMap<(i32, i32), (P2, P2, P2)> = Default::default();
+                grid.insert((0, 0), (c, u, v));
+                let mut members = vec![s];
+                let mut todo = vec![(0, 0)];
+                while let Some(g) = todo.pop() {
+                    let (p, u, v) = grid[&g];
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let t = (g.0 + dx, g.1 + dy);
+                        if grid.contains_key(&t) || t.0.abs() > 6 || t.1.abs() > 6 {
+                            continue;
+                        }
+                        let (fx, fy) = (f64::from(dx), f64::from(dy));
+                        let e = [p[0] + u[0] * fx + v[0] * fy, p[1] + u[1] * fx + v[1] * fy];
+                        let Some(j) = (0..blobs.len()).filter(|&j| (0.6..1.6).contains(&(blobs[j].1 / z))).min_by(|&i, &j| len(sub(blobs[i].0, e)).total_cmp(&len(sub(blobs[j].0, e)))) else { continue };
+                        if len(sub(blobs[j].0, e)) > 0.22 * len(u) {
+                            continue;
+                        }
+                        let q = blobs[j].0;
+                        let st = [(q[0] - p[0]) * (fx + fy), (q[1] - p[1]) * (fx + fy)];
+                        grid.insert(t, if dx != 0 { (q, st, v) } else { (q, u, st) });
+                        members.push(j);
+                        todo.push(t);
+                    }
+                }
+                if grid.len() < 10 {
+                    continue;
+                }
+                members.iter().for_each(|&j| used[j] = true);
+                let (x0, x1) = grid.keys().fold((9, -9), |a, g| (a.0.min(g.0), a.1.max(g.0)));
+                let (y0, y1) = grid.keys().fold((9, -9), |a, g| (a.0.min(g.1), a.1.max(g.1)));
+                for r in 0..4 {
+                    let (gw, gh) = if r % 2 == 0 { (6, 4) } else { (4, 6) };
+                    for ox in (x0.min(x1 - gw + 1) - 1)..=(x0.max(x1 - gw + 1) + 1) {
+                        for oy in (y0.min(y1 - gh + 1) - 1)..=(y0.max(y1 - gh + 1) + 1) {
+                            // Rasterplatz -> Spalte/Zeile des Charts, vier Drehungen
+                            let map = |g: &(i32, i32)| {
+                                let (i, j) = (g.0 - ox, g.1 - oy);
+                                let (col, row) = [(i, j), (j, 3 - i), (5 - i, 3 - j), (5 - j, i)][r as usize];
+                                ((0..6).contains(&col) && (0..4).contains(&row)).then_some([f64::from(col), f64::from(row)])
+                            };
+                            let (p, q): (Vec<P2>, Vec<P2>) = grid.iter().filter_map(|(g, v)| map(g).map(|m| (m, v.0))).unzip();
+                            if p.len() < 10 {
+                                continue;
+                            }
+                            let Some(hm) = homography(&p, &q) else { continue };
+                            let mut cam = vec![];
+                            for i in 0..24 {
+                                let t = project(&hm, [f64::from(i % 6), f64::from(i / 6)]);
+                                if t[0] < 1.0 || t[1] < 1.0 || t[0] > w as f64 - 2.0 || t[1] > h as f64 - 2.0 {
+                                    break;
+                                }
+                                cam.push(small[t[1].round() as usize * w + t[0].round() as usize].map(f64::from));
+                            }
+                            if cam.len() < 24 {
+                                continue;
+                            }
+                            let Some(m) = fit(&cam, &target, &[true; 24], None) else { continue };
+                            let e = (0..24).map(|i| de2000(xyz_lab(mv(&RGB_XYZ, mv(&m, cam[i]))), labs[i])).sum::<f64>() / 24.0;
+                            if best.is_none_or(|b| e < b.0) {
+                                best = Some((e, hm));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Zufaellige Raster (Farbfaecher, Kacheln) liegen weit darueber
+    let (e, hm) = best?;
+    if e > 9.0 {
+        return None;
+    }
+    let f = k as f64;
+    let up = [[f, 0.0, (f - 1.0) / 2.0], [0.0, f, (f - 1.0) / 2.0], [0.0, 0.0, 1.0]];
+    let hm = mm(&up, &hm);
+    Some(Found { serial: PASSPORT, hs: [hm, hm], markers: 0 })
+}
+
+// ---------- Messen ----------
+fn median(v: &mut [f32]) -> f64 {
+    let m = v.len() / 2;
+    f64::from(*v.select_nth_unstable_by(m, f32::total_cmp).1)
+}
+fn sample(b: &Half, h: &M3, x: f64, y: f64, r: f64, step: f64) -> Option<V3> {
+    let n = (2.0 * r / step) as i32;
+    let mut c: [Vec<f32>; 3] = Default::default();
+    for j in 0..=n {
+        for i in 0..=n {
+            let p = project(h, [x - r + f64::from(i) * step, y - r + f64::from(j) * step]);
+            if p[0] < 0.0 || p[1] < 0.0 || p[0] >= b.w as f64 - 0.5 || p[1] >= b.h as f64 - 0.5 {
+                return None;
+            }
+            let q = b.px[p[1].round() as usize * b.w + p[0].round() as usize];
+            (0..3).for_each(|k| c[k].push(q[k]));
+        }
+    }
+    Some(std::array::from_fn(|k| median(&mut c[k])))
+}
+pub fn sample_spot(b: &Half, x: usize, y: usize, r: usize) -> V3 {
+    let mut c: [Vec<f32>; 3] = Default::default();
+    for j in y.saturating_sub(r)..(y + r + 1).min(b.h) {
+        for i in x.saturating_sub(r)..(x + r + 1).min(b.w) {
+            (0..3).for_each(|k| c[k].push(b.px[j * b.w + i][k]));
+        }
+    }
+    std::array::from_fn(|k| if c[k].is_empty() { 0.0 } else { median(&mut c[k]) })
+}
+
+pub struct Measured {
+    /// Kamera-RGB je Feld, Beleuchtungsverlauf herausgerechnet.
+    pub cam: Vec<V3>,
+    pub ok: Vec<bool>,
+    /// Hellste zu dunkelster Stelle minus 1.
+    pub light: Option<f64>,
+    /// Kamera-RGB unverändert, 1 = Sättigung, und Beleuchtung je Feld (Mittel 1, leer: nicht messbar)
+    pub raw: Vec<V3>,
+    pub map: Vec<f64>,
+}
+pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
+    if f.serial == PASSPORT {
+        // Einheit: Feldabstand. Kein grauer Hintergrund, daher ohne Ausgleich der Beleuchtung
+        let cam: Vec<V3> = (0..24).map(|i| sample(b, &f.hs[0], (i % 6) as f64, (i / 6) as f64, 0.22, 0.02)).collect::<Option<_>>().ok_or("Chart ist im Bild angeschnitten")?;
+        return Ok(Measured { ok: cam.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect(), raw: cam.clone(), map: vec![], cam, light: None });
+    }
+    let pos = positions();
+    let mut raw = vec![[0.0; 3]; pos.len()];
+    let mut light = vec![1.0; pos.len()];
+    let row = |x: f64, y: f64| {
+        let (x, y) = (x / B as f64, y / H as f64);
+        vec![1.0, x, y, x * x, x * y, y * y]
+    };
+    let k = PATCH as f64 / 2.0;
+    for half in 0..2 {
+        let (mut rows, mut bg) = (vec![], vec![]);
+        for (i, p) in pos.iter().enumerate().filter(|(_, p)| (p[0] >= HB as f64) == (half == 1)) {
+            raw[i] = sample(b, &f.hs[half], p[0], p[1], k * 0.5, 4.0).ok_or("Chart ist im Bild angeschnitten")?;
+            for x in [p[0] - k - 22.0, p[0] + k + 22.0] {
+                let v = sample(b, &f.hs[half], x, p[1], 9.0, 2.0).ok_or("Chart ist im Bild angeschnitten")?;
+                rows.push(row(x, p[1]));
+                bg.push(v.iter().sum::<f64>() / 3.0);
+            }
+        }
+        let c = lstsq(&rows, &bg).ok_or("Beleuchtung nicht bestimmbar")?;
+        for (i, p) in pos.iter().enumerate().filter(|(_, p)| (p[0] >= HB as f64) == (half == 1)) {
+            light[i] = row(p[0], p[1]).iter().zip(&c).map(|(a, b)| a * b).sum();
+        }
+    }
+    let mean = light.iter().sum::<f64>() / light.len() as f64;
+    let (lo, hi) = light.iter().fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+    if lo <= 0.0 {
+        return Err("Chart ist zu dunkel".into());
+    }
+    let ok = raw.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect();
+    let cam = raw.iter().zip(&light).map(|(v, l)| v.map(|c| c * mean / l)).collect();
+    Ok(Measured { cam, ok, light: Some(hi / lo - 1.0), map: light.iter().map(|l| l / mean).collect(), raw })
+}
+
+// ---------- Korrektur ----------
+#[derive(Clone, Default)]
+pub struct Correction {
+    pub serial: u32,
+    pub chart_name: String,
+    pub camera: String,
+    /// Kamera-RGB -> lineares sRGB.
+    pub matrix: M3,
+    /// Kamera-RGB einer neutralen Flaeche, G = 1.
+    pub neutral: V3,
+    /// Neutralpunkt stammt aus geeichten Graufeldern; Streuung R/B in Prozent.
+    pub gray_spread: Option<f64>,
+    pub de: Vec<f64>,
+    pub ok: Vec<bool>,
+    pub loo: f64,
+    pub light: Option<f64>,
+    pub raw: Vec<V3>,
+    pub map: Vec<f64>,
+    /// Bestes Pipettenfeld und der Weissabgleich, den ein Klick darauf ergaebe
+    pub pick: Option<(String, (u32, i32))>,
+    /// Je Feld: Bezeichnung, Referenz und im Foto gemessenes Lab nach der Korrektur.
+    pub fields: Vec<(String, V3, V3)>,
+    /// Entzerrtes, korrigiertes Chart fuer die Fit-Ansicht.
+    pub sheet: Option<std::sync::Arc<crate::scene::Img>>,
+    /// Weissabgleich als Farbtemperatur und Toenung, passend zu den Farbmatrizen des Standardprofils der Kamera.
+    /// None: kein Standardprofil vorhanden, dann traegt das eigene Profil den Weissabgleich bei TEMP/TINT.
+    pub wb: Option<(u32, i32)>,
+    /// Alle eigenen Charts auf dem Foto.
+    pub seen: Vec<u32>,
+}
+impl Correction {
+    pub fn mean(&self) -> f64 {
+        let v: Vec<f64> = self.de.iter().zip(&self.ok).filter(|x| *x.1).map(|x| *x.0).collect();
+        v.iter().sum::<f64>() / v.len().max(1) as f64
+    }
+    pub fn max(&self) -> f64 {
+        self.de.iter().zip(&self.ok).filter(|x| *x.1).map(|x| *x.0).fold(0.0, f64::max)
+    }
+    /// Vorschau: Kamera-RGB -> sRGB 8 Bit. Ausgefressene Stellen bleiben neutral.
+    pub fn apply(&self, c: [f32; 3]) -> [u8; 3] {
+        let n = self.neutral.iter().fold(0f64, |a, b| a.max(*b));
+        let v = mv(&self.matrix, std::array::from_fn(|i| f64::from(c[i]).min(self.neutral[i] / n)));
+        v.map(|x| (encode(x) * 255.0 + 0.5) as u8)
+    }
+}
+
+/// Entzerrt das Chart und wendet die Korrektur an.
+pub fn sheet(b: &Half, f: &Found, c: &Correction) -> crate::scene::Img {
+    let pass = f.serial == PASSPORT;
+    let (w, h) = if pass { (870, 580) } else { (B / 2, H / 2) };
+    let mut rgb = vec![0u8; w * h * 3];
+    rgb.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+        for x in 0..w {
+            let p = if pass { [x as f64 / 145.0 - 0.5, y as f64 / 145.0 - 0.5] } else { [x as f64 * 2.0, y as f64 * 2.0] };
+            let q = project(&f.hs[usize::from(!pass && x >= w / 2)], p);
+            if q[0] >= 0.0 && q[1] >= 0.0 && q[0] < b.w as f64 - 1.0 && q[1] < b.h as f64 - 1.0 {
+                row[x * 3..x * 3 + 3].copy_from_slice(&c.apply(b.px[q[1].round() as usize * b.w + q[0].round() as usize]));
+            }
+        }
+    });
+    crate::scene::Img { w, h, rgb }
+}
+
+/// 3x3 ohne Offset, relative Gewichtung. `neutral` wird exakt auf R = G = B abgebildet.
+fn fit(cam: &[V3], target: &[V3], use_: &[bool], neutral: Option<V3>) -> Option<M3> {
+    let (mut rows, mut y): (Vec<Vec<f64>>, [Vec<f64>; 3]) = (vec![], Default::default());
+    for ((c, t), _) in cam.iter().zip(target).zip(use_).filter(|x| *x.1) {
+        let w = 1.0 / ((t[0] + t[1] + t[2]) / 3.0 + 0.03);
+        rows.push(c.iter().map(|v| v * w).collect());
+        (0..3).for_each(|k| y[k].push(t[k] * w));
+    }
+    let mut m = [[0.0; 3]; 3];
+    for k in 0..3 {
+        m[k] = lstsq(&rows, &y[k])?.try_into().ok()?;
+    }
+    if let Some(n) = neutral {
+        let ata = (0..3).map(|i| (0..3).map(|j| rows.iter().map(|r| r[i] * r[j]).sum()).collect()).collect();
+        let c = solve(ata, n.to_vec())?;
+        let cur = mv(&m, n);
+        let want = cur[0] * 0.2126 + cur[1] * 0.7152 + cur[2] * 0.0722;
+        let q: f64 = (0..3).map(|i| n[i] * c[i]).sum();
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] += (want - cur[i]) * c[j] / q;
+            }
+        }
+    }
+    Some(m)
+}
+
+pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correction, String> {
+    if m.ok.iter().filter(|o| **o).count() < 12 {
+        return Err("Zu viele Felder überbelichtet, Chart knapper belichten".into());
+    }
+    let labs: Vec<V3> = chart.patches.iter().map(|p| p.lab).collect();
+    let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
+    let back = if chart.serial == PASSPORT { fit(&m.cam, &target, &m.ok, None).and_then(|m| inv(&m)) } else { None };
+    // Neutralpunkt aus den geeichten Graufeldern
+    let g: Vec<[f64; 2]> = (0..labs.len())
+        .filter(|&i| m.ok[i])
+        .filter_map(|i| {
+            let mut e = *chart.gray.get(&chart.patches[i].id)?;
+            if let Some(b) = &back {
+                // Passport: Restfarbe des Graufelds so, wie diese Kamera sie sieht
+                let (g, w) = (mv(b, target[i]), mv(b, [1.0; 3]));
+                e = [g[0] / g[1] / (w[0] / w[1]), g[2] / g[1] / (w[2] / w[1])];
+            }
+            Some([m.cam[i][0] / m.cam[i][1] / e[0], m.cam[i][2] / m.cam[i][1] / e[1]])
+        })
+        .collect();
+    let (mut neutral, mut spread) = (None, None);
+    if g.len() >= 3 {
+        let n = g.len() as f64;
+        let a: [f64; 2] = std::array::from_fn(|k| g.iter().map(|v| v[k]).sum::<f64>() / n);
+        spread = (0..2).map(|k| (g.iter().map(|v| (v[k] / a[k] - 1.0).powi(2)).sum::<f64>() / n).sqrt() * 100.0).reduce(f64::max);
+        neutral = Some([a[0], 1.0, a[1]]);
+    }
+    let bad = "Matrix nicht berechenbar";
+    let mat = fit(&m.cam, &target, &m.ok, neutral).ok_or(bad)?;
+    let err = |mat: &M3, i: usize| de2000(xyz_lab(mv(&RGB_XYZ, mv(mat, m.cam[i]))), labs[i]);
+    let mut loo = vec![];
+    for i in (0..labs.len()).filter(|&i| m.ok[i]) {
+        let mut u = m.ok.clone();
+        u[i] = false;
+        loo.push(err(&fit(&m.cam, &target, &u, neutral).ok_or(bad)?, i));
+    }
+    let n = match neutral {
+        Some(n) => n,
+        None => {
+            let n = mv(&inv(&mat).ok_or(bad)?, [1.0; 3]);
+            n.map(|v| v / n[1])
+        }
+    };
+    if n.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+        return Err(bad.into());
+    }
+    Ok(Correction {
+        serial: chart.serial,
+        chart_name: chart.name.clone(),
+        camera: camera.into(),
+        neutral: n,
+        gray_spread: spread,
+        de: (0..labs.len()).map(|i| err(&mat, i)).collect(),
+        matrix: mat,
+        ok: m.ok.clone(),
+        loo: loo.iter().sum::<f64>() / loo.len() as f64,
+        light: m.light,
+        raw: m.raw.clone(),
+        map: m.map.clone(),
+        pick: None,
+        fields: chart.patches.iter().enumerate().map(|(i, p)| (format!("{} {}", p.id, p.name), p.lab, xyz_lab(mv(&RGB_XYZ, mv(&mat, m.cam[i]))))).collect(),
+        sheet: None,
+        wb: None,
+        seen: vec![],
+    })
+}
+
+// ---------- Lightroom-Profil ----------
+/// Weisspunkt, den Lightroom bei 5000 K / Tönung +10 annimmt. Die Matrix des Profils bildet genau ihn
+/// auf den Neutralpunkt des Charts ab, deshalb stehen im XMP immer diese beiden Werte.
+pub const TEMP: u32 = 5000;
+pub const TINT: i32 = 10;
+/// Robertson: Mired, u, v, Steigung der Linie gleicher Farbtemperatur (Tabelle der DNG-Spezifikation).
+const ISO: [[f64; 4]; 31] = [
+    [0.0, 0.18006, 0.26352, -0.24341], [10.0, 0.18066, 0.26589, -0.25479], [20.0, 0.18133, 0.26846, -0.26876], [30.0, 0.18208, 0.27119, -0.28539],
+    [40.0, 0.18293, 0.27407, -0.30470], [50.0, 0.18388, 0.27709, -0.32675], [60.0, 0.18494, 0.28021, -0.35156], [70.0, 0.18611, 0.28342, -0.37915],
+    [80.0, 0.18740, 0.28668, -0.40955], [90.0, 0.18880, 0.28997, -0.44278], [100.0, 0.19032, 0.29326, -0.47888], [125.0, 0.19462, 0.30141, -0.58204],
+    [150.0, 0.19962, 0.30921, -0.70471], [175.0, 0.20525, 0.31647, -0.84901], [200.0, 0.21142, 0.32312, -1.0182], [225.0, 0.21807, 0.32909, -1.2168],
+    [250.0, 0.22511, 0.33439, -1.4512], [275.0, 0.23247, 0.33904, -1.7298], [300.0, 0.24010, 0.34308, -2.0637], [325.0, 0.24702, 0.34655, -2.4681],
+    [350.0, 0.25591, 0.34951, -2.9641], [375.0, 0.26400, 0.35200, -3.5814], [400.0, 0.27218, 0.35407, -4.3633], [425.0, 0.28039, 0.35577, -5.3762],
+    [450.0, 0.28863, 0.35714, -6.7262], [475.0, 0.29685, 0.35823, -8.5955], [500.0, 0.30505, 0.35907, -11.324], [525.0, 0.31320, 0.35968, -15.628],
+    [550.0, 0.32129, 0.36011, -23.325], [575.0, 0.32931, 0.36038, -40.770], [600.0, 0.33724, 0.36051, -116.45],
+];
+fn unit(t: f64) -> [f64; 2] {
+    let l = (1.0 + t * t).sqrt();
+    [1.0 / l, t / l]
+}
+/// XYZ (Y = 1) zu Farbtemperatur und Tönung.
+pub fn white_xyz(temp: f64, tint: f64) -> V3 {
+    let m = (1e6 / temp).clamp(0.0, 600.0);
+    let i = ISO.iter().skip(1).position(|r| m <= r[0]).unwrap_or(29);
+    let (a, b) = (ISO[i], ISO[i + 1]);
+    let f = (b[0] - m) / (b[0] - a[0]);
+    let (p, q) = (unit(a[3]), unit(b[3]));
+    let d = [p[0] * f + q[0] * (1.0 - f), p[1] * f + q[1] * (1.0 - f)];
+    let l = d[0].hypot(d[1]);
+    let o = tint / -3000.0;
+    let (u, v) = (a[1] * f + b[1] * (1.0 - f) + d[0] / l * o, a[2] * f + b[2] * (1.0 - f) + d[1] / l * o);
+    let k = u - 4.0 * v + 2.0;
+    let (x, y) = (1.5 * u / k, v / k);
+    [x / y, 1.0, (1.0 - x - y) / y]
+}
+/// Umkehrung von `white_xyz`.
+pub fn temp_tint(w: V3) -> (f64, f64) {
+    let n: f64 = w.iter().sum();
+    let (x, y) = (w[0] / n, w[1] / n);
+    let k = 1.5 - x + 6.0 * y;
+    let (u, v) = (2.0 * x / k, 3.0 * y / k);
+    let (mut ld, mut last) = (0.0, [0.0; 2]);
+    for i in 1..ISO.len() {
+        let d = unit(ISO[i][3]);
+        let dt = -(u - ISO[i][1]) * d[1] + (v - ISO[i][2]) * d[0];
+        if dt <= 0.0 || i == ISO.len() - 1 {
+            let dt = -dt.min(0.0);
+            let f = if i == 1 { 0.0 } else { dt / (ld + dt) };
+            let e = |c: usize| ISO[i - 1][c] * f + ISO[i][c] * (1.0 - f);
+            let g = [last[0] * f + d[0] * (1.0 - f), last[1] * f + d[1] * (1.0 - f)];
+            let l = g[0].hypot(g[1]);
+            return (1e6 / e(0).max(1.0), ((u - e(1)) * g[0] / l + (v - e(2)) * g[1] / l) * -3000.0);
+        }
+        (ld, last) = (dt, d);
+    }
+    (5000.0, 0.0)
+}
+/// XYZ -> Kamera bei Farbtemperatur `t`, zwischen den beiden Kalibrierlichtarten nach Mired gemischt.
+fn camera_matrix(c: &craft_raw::ColorData, t: f64) -> Option<M3> {
+    let (a, b) = (c.color_matrix[0]?, c.color_matrix[1].or(c.color_matrix[0])?);
+    let kelvin = |i: u16| match i { 17 | 3 => 2856.0, 20 => 5503.0, 23 => 5003.0, 22 => 7504.0, _ => 6504.0f64 };
+    let (ta, tb) = (1.0 / kelvin(c.illuminant[0]), 1.0 / kelvin(c.illuminant[1]));
+    let g = if (ta - tb).abs() < 1e-9 { 1.0 } else { ((1.0 / t - tb) / (ta - tb)).clamp(0.0, 1.0) };
+    Some(std::array::from_fn(|i| std::array::from_fn(|k| a[i][k] * g + b[i][k] * (1.0 - g))))
+}
+/// Kamera-RGB (G = 1) einer neutralen Fläche bei diesem Weißabgleich.
+pub fn neutral_at(c: &craft_raw::ColorData, temp: f64, tint: f64) -> Option<V3> {
+    let n = mv(&camera_matrix(c, temp)?, white_xyz(temp, tint));
+    Some(n.map(|v| v / n[1]))
+}
+/// Farbtemperatur und Tönung, bei denen `neutral` mit den Matrizen des Standardprofils neutral wird.
+pub fn white_balance(standard: &[u8], neutral: V3) -> Option<(u32, i32)> {
+    let c = craft_raw::dcp::parse_dcp(standard).ok()?.color;
+    let (mut t, mut tint) = (5000.0, 0.0);
+    for _ in 0..40 {
+        (t, tint) = temp_tint(mv(&inv(&camera_matrix(&c, t)?)?, neutral));
+        t = t.clamp(2000.0, 50000.0);
+    }
+    let (k, i) = (t.round(), tint.round());
+    // ausserhalb der Reglerbereiche oder nicht getroffen: lieber der bisherige Weg
+    let n = neutral_at(&c, k, i)?;
+    ((-150.0..=150.0).contains(&i) && (0..3).all(|j| (n[j] / (neutral[j] / neutral[1]) - 1.0).abs() < 0.01)).then_some((k as u32, i as i32))
+}
+fn white() -> V3 {
+    white_xyz(f64::from(TEMP), f64::from(TINT))
+}
+pub fn dcp(c: &Correction, name: &str, camera_model: &str, linear: bool, standard: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let g = mv(&c.matrix, c.neutral)[1];
+    let mut fm = mm(&mm(&RGB_XYZ, &c.matrix), &diag(c.neutral));
+    fm.iter_mut().flatten().for_each(|v| *v /= g);
+    // Zeilensummen exakt D50, sonst faerbt Lightroom Weiss ein
+    for i in 0..3 {
+        let s: f64 = fm[i].iter().sum();
+        fm[i].iter_mut().for_each(|v| *v *= D50[i] / s);
+    }
+    let w = white();
+    let mut cm = mm(&mm(&diag(c.neutral), &inv(&fm).ok_or("Matrix nicht umkehrbar")?), &diag(std::array::from_fn(|i| D50[i] / w[i])));
+    let top = mv(&cm, D50).into_iter().fold(0.0, f64::max);
+    cm.iter_mut().flatten().for_each(|v| *v /= top);
+    let mut color = craft_raw::ColorData::default();
+    color.illuminant = [23, 0];
+    color.color_matrix = [Some(cm), None];
+    color.forward_matrix = [Some(fm), None];
+    // Matrizen des Standardprofils: Farbtemperatur und Tönung bedeuten dann dasselbe wie in jedem anderen Profil
+    if let (Some(b), true) = (standard, c.wb.is_some()) {
+        let p = craft_raw::dcp::parse_dcp(b).map_err(|e| e.to_string())?.color;
+        (color.illuminant, color.color_matrix, color.forward_matrix) = (p.illuminant, p.color_matrix, p.color_matrix.map(|m| m.map(|_| fm)));
+    }
+    if linear {
+        color.profile.tone_curve = Some(craft_raw::profile::ToneCurve { points: vec![[0.0, 0.0], [1.0, 1.0]] });
+    }
+    craft_raw::dcp::write_dcp(&craft_raw::dcp::DcpProfile { name: name.into(), camera_model: camera_model.into(), color }).map_err(|e| e.to_string()).map(|b| dcp_layout(&b))
+}
+/// Baut die Datei so auf wie Adobes eigene Profile: Verzeichnis ab Byte 8, danach die Daten, dazu Signatur,
+/// Kopiererlaubnis und Urheber. Liegt das Verzeichnis am Ende, trägt Lightroom kein Kameramodell ein.
+fn dcp_layout(b: &[u8]) -> Vec<u8> {
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let ifd = u32_at(4) as usize;
+    let mut tags: std::collections::BTreeMap<u16, (u16, u32, Vec<u8>)> = Default::default();
+    for e in (0..u16_at(ifd) as usize).map(|i| ifd + 2 + 12 * i) {
+        let (ty, n) = (u16_at(e + 2), u32_at(e + 4));
+        let len = n as usize * match ty { 3 | 8 => 2, 4 | 9 | 11 => 4, 5 | 10 | 12 => 8, _ => 1 };
+        let at = if len <= 4 { e + 8 } else { u32_at(e + 8) as usize };
+        tags.insert(u16_at(e), (ty, n, b[at..at + len].to_vec()));
+    }
+    for (t, v) in [(50932, "com.adobe\0"), (50942, "Farbtreu\0")] {
+        tags.insert(t, (2, v.len() as u32, v.into()));
+    }
+    tags.insert(50941, (4, 1, vec![0; 4]));
+    let mut out = b[..4].to_vec();
+    out.extend(8u32.to_le_bytes());
+    out.extend((tags.len() as u16).to_le_bytes());
+    let (start, mut data) = (8 + 2 + 12 * tags.len() + 4, vec![]);
+    for (t, (ty, n, mut v)) in tags {
+        out.extend(t.to_le_bytes());
+        out.extend(ty.to_le_bytes());
+        out.extend(n.to_le_bytes());
+        if v.len() <= 4 {
+            v.resize(4, 0);
+            out.extend(v);
+        } else {
+            out.extend(((start + data.len()) as u32).to_le_bytes());
+            data.extend(v);
+            data.resize(data.len().next_multiple_of(2), 0);
+        }
+    }
+    out.extend([0; 4]);
+    out.extend(data);
+    out
+}
+/// Stellt ein früher geschriebenes Farbtreu-Profil auf den Aufbau von `dcp_layout` um. None: schon aktuell.
+pub fn dcp_renew(b: &[u8]) -> Option<Vec<u8>> {
+    let ok = b.len() > 12 && b.starts_with(b"IIRC") && b[4..8] != 8u32.to_le_bytes() && craft_raw::dcp::parse_dcp(b).is_ok();
+    ok.then(|| dcp_layout(b))
+}
+/// Standardprofil der Kamera mit linearer Tonkurve.
+pub fn dcp_standard_linear(name: &str, standard: &[u8]) -> Result<Vec<u8>, String> {
+    let mut p = craft_raw::dcp::parse_dcp(standard).map_err(|e| e.to_string())?;
+    p.color.profile.tone_curve = Some(craft_raw::profile::ToneCurve { points: vec![[0.0, 0.0], [1.0, 1.0]] });
+    p.name = name.into();
+    craft_raw::dcp::write_dcp(&p).map_err(|e| e.to_string()).map(|b| dcp_layout(&b))
+}

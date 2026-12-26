@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+*.sc binary
+*.3mf binary
+*.icc binary
+*.step -diff

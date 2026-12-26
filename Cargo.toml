@@ -1,0 +1,32 @@
+[package]
+name = "farbtreu"
+version = "1.0.0"
+edition = "2024"
+description = "Farbkorrektur per Testchart vor dem Raw-Import"
+license = "MIT"
+readme = "README.md"
+publish = false
+
+[dependencies]
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "e5ad5597d7b07233303889c38429ea70fa7409b0", default-features = false, features = ["dng", "nef", "arw", "cr2", "cr3", "raf", "orf", "rw2", "pef"] }
+craft-metadata = { git = "https://github.com/storytold/craft-libs", rev = "e5ad5597d7b07233303889c38429ea70fa7409b0" }
+craft-cms = { git = "https://github.com/storytold/craft-libs", rev = "e5ad5597d7b07233303889c38429ea70fa7409b0" }
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ab_glyph = "0.2"
+epaint_default_fonts = "0.33"
+dirs = "6"
+
+[target.'cfg(windows)'.dependencies]
+craft-winprint-gdi = { git = "https://github.com/storytold/winprint.rs", rev = "bedb1ab87a049abb64f3dd1c2f904138f97d2183" }
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true
