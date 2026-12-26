@@ -993,7 +993,7 @@ mod tests {
     /// A rendered chart must be detected, and Lightroom must see neutral as R=G=B.
     #[test]
     fn rendered_chart_and_profile() {
-        let r = crate::chart::render(7, "t", "", Path::new("testdata/srgb.icc"), None, false).unwrap();
+        let r = crate::chart::render(7, "t", "", Path::new("testdata/srgb.icc"), None, false, false).unwrap();
         r.rgb.save(std::env::temp_dir().join("farbtreu-chart7.png")).unwrap();
         drop(r.chart);
         let g = image::DynamicImage::from(r.rgb).to_luma8();
@@ -1013,11 +1013,11 @@ mod tests {
         // needs a real printer profile, which is not included for license reasons
         let Some(icc) = std::env::var_os("FARBTREU_TEST_ICC").map(PathBuf::from) else { return println!("skipped: FARBTREU_TEST_ICC is not set") };
         let icc = icc.as_path();
-        let r = crate::chart::render(2, "t", "", icc, Some(&base), false).unwrap();
+        let r = crate::chart::render(2, "t", "", icc, Some(&base), false, false).unwrap();
         for (n, s, l) in &r.expect { println!("{n:<14} target {s:?} expected {l:.1?} dE {:.2}", de2000(*s, *l)); }
         assert!(r.expect[18..23].iter().all(|(_, _, l)| l[1].hypot(l[2]) < 1.0));
         assert!(r.expect.iter().map(|(_, s, l)| de2000(*s, *l)).sum::<f64>() / 24.0 < 1.0);
-        let g = crate::chart::render(2, "t", "", icc, Some(&base), true).unwrap();
+        let g = crate::chart::render(2, "t", "", icc, Some(&base), true, false).unwrap();
         println!("Gray card {:?} device {:?}", g.expect, g.rgb.get_pixel(800, 500));
         assert!(g.expect[0].2[1].hypot(g.expect[0].2[2]) < 1.0);
     }

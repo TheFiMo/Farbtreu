@@ -461,6 +461,28 @@ pub struct Rendered {
     pub chart: Option<Chart>,
     /// Name, target, expected print
     pub expect: Vec<(String, V3, V3)>,
+    /// For a photo lab: the file is in Adobe RGB and carries this profile. `None`: device colors for your own printer.
+    pub embed: Option<Vec<u8>>,
+}
+impl Rendered {
+    pub fn save_png(&self, p: &Path) -> Result<(), String> {
+        use image::{ImageEncoder, codecs::png::PngEncoder};
+        let mut out = std::io::BufWriter::new(std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()))?);
+        let mut e = PngEncoder::new(&mut out);
+        if let Some(icc) = &self.embed {
+            e.set_icc_profile(icc.clone()).map_err(|e| e.to_string())?;
+        }
+        e.write_image(self.rgb.as_raw(), self.rgb.width(), self.rgb.height(), image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+        std::io::Write::flush(&mut out).map_err(|e| e.to_string())
+    }
+}
+/// CMYK profiles belong to a photo lab or print shop, a printer on the desk is addressed in RGB.
+pub fn is_cmyk(icc: &Path) -> bool {
+    std::fs::read(icc).is_ok_and(|b| b.get(16..20) == Some(b"CMYK"))
+}
+/// Name of the profile as stored in the chart. A calibration only fits prints made the same way.
+pub fn profile_name(icc: &Path, lab: bool) -> String {
+    format!("{}{}", icc.file_name().unwrap_or_default().to_string_lossy(), if lab { " (photo lab)" } else { "" })
 }
 /// Finds the device color whose print comes closest to `target`.
 /// `err`: error of the profile measured on the last print (measured minus predicted).
@@ -488,18 +510,26 @@ fn search(predict: &dyn Fn([u8; 3]) -> Result<V3, String>, start: [u8; 3], targe
 /// Draws the chart in device colors (profile applied) and predicts the printed colors.
 /// `base`: an earlier, calibrated print whose measured errors are compensated in advance.
 /// `card`: a plain neutral gray card instead of the chart.
-pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&Chart>, card: bool) -> Result<Rendered, String> {
+/// `lab`: a photo lab prints the file. It converts to its printer itself, so the file is in Adobe RGB and the profile only predicts the result.
+pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&Chart>, card: bool, lab: bool) -> Result<Rendered, String> {
     if !(1..=MAX_SERIAL).contains(&serial) {
         return Err(format!("The serial number must be between 1 and {MAX_SERIAL}"));
     }
     let err = |e: craft_cms::CmsError| format!("ICC profile: {e}");
     let prof = Profile::parse(&std::fs::read(icc).map_err(|e| format!("{}: {e}", icc.display()))?).map_err(err)?;
-    if prof.color_space != craft_cms::ColorSpace::Rgb {
-        return Err("The ICC profile must be an RGB printer profile".into());
+    match prof.color_space {
+        craft_cms::ColorSpace::Rgb => {}
+        craft_cms::ColorSpace::Cmyk if lab => {}
+        craft_cms::ColorSpace::Cmyk => return Err("This is a CMYK profile. Choose “Photo lab”".into()),
+        _ => return Err("The ICC profile must be an RGB or CMYK printer profile".into()),
     }
-    let lab = Builtin::LabD50.profile();
-    let out = Transform::new(lab, &prof, Intent::RelativeColorimetric, false).map_err(err)?;
-    let back = Transform::new(&prof, lab, Intent::RelativeColorimetric, false).map_err(err)?;
+    let pcs = Builtin::LabD50.profile();
+    // colors of the file: Adobe RGB for a lab, otherwise directly those of the printer
+    let file = if lab { Builtin::AdobeRgbCompat.profile() } else { &prof };
+    let out = Transform::new(pcs, file, Intent::RelativeColorimetric, false).map_err(err)?;
+    let to_lab = if lab { Some(Transform::new(file, &prof, Intent::RelativeColorimetric, true).map_err(err)?) } else { None };
+    let back = Transform::new(&prof, pcs, Intent::RelativeColorimetric, false).map_err(err)?;
+    let embed = lab.then(|| file.to_bytes().to_vec());
     let dev = |l: V3| -> Result<[u8; 3], String> {
         let mut o = [0f32; 3];
         out.eval(&[(l[0] / 100.0) as f32, ((l[1] + 128.0) / 255.0) as f32, ((l[2] + 128.0) / 255.0) as f32], &mut o).map_err(err)?;
@@ -509,7 +539,14 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
     // absolute colorimetric prediction: the paper color is part of the printed color
     let predict = |c: [u8; 3]| -> Result<V3, String> {
         let mut l = [0f32; 3];
-        back.eval(&c.map(|v| f32::from(v) / 255.0), &mut l).map_err(err)?;
+        let c = c.map(|v| f32::from(v) / 255.0);
+        if let Some(t) = &to_lab {
+            let mut d = vec![0f32; prof.channels()];
+            t.eval(&c, &mut d).map_err(err)?;
+            back.eval(&d, &mut l).map_err(err)?;
+        } else {
+            back.eval(&c, &mut l).map_err(err)?;
+        }
         let x = lab_xyz([f64::from(l[0]) * 100.0, f64::from(l[1]) * 255.0 - 128.0, f64::from(l[2]) * 255.0 - 128.0]);
         Ok(xyz_lab(std::array::from_fn(|k| x[k] * white[k] / D50[k])))
     };
@@ -536,7 +573,7 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
     };
     if card {
         const L: V3 = [65.0, 0.0, 0.0];
-        let (c, lab) = solve(L, gray_err(L[0]))?;
+        let (c, seen) = solve(L, gray_err(L[0]))?;
         let mut im = image::RgbImage::from_pixel(B as u32, H as u32, image::Rgb([255; 3]));
         for y in E..H - E {
             for x in E..B - E {
@@ -544,7 +581,7 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
             }
         }
         text(&mut im, "Gray card, neutral  L 65", (E + 20) as f64, (H - E - 40) as f64, 26.0, false);
-        return Ok(Rendered { rgb: im, chart: None, expect: vec![("Gray card".into(), L, lab)] });
+        return Ok(Rendered { rgb: im, chart: None, expect: vec![("Gray card".into(), L, seen)], embed });
     }
     let mut im = image::RgbImage::from_pixel(B as u32, H as u32, image::Rgb([255; 3]));
     let mut rect = |x: usize, y: usize, w: usize, h: usize, c: [u8; 3]| {
@@ -589,8 +626,9 @@ pub fn render(serial: u32, name: &str, printer: &str, icc: &Path, base: Option<&
         text(&mut im, &label(serial), (s * HB + HB / 2) as f64, (H - E - M / 2 - 21) as f64, 42.0, true);
     }
     let created = today();
-    let chart = Chart { serial, name: name.into(), printer: printer.into(), profile: icc.file_name().unwrap_or_default().to_string_lossy().into(), created, reference: base.map_or("Predicted from the ICC profile (absolute colorimetric)".into(), |b| format!("Computed from the ICC profile and the calibration of {}, not yet measured", label(b.serial))), patches, gray: BTreeMap::new(), device };
-    Ok(Rendered { rgb: sharpen(&im), chart: Some(chart), expect })
+    let chart = Chart { serial, name: name.into(), printer: printer.into(), profile: profile_name(icc, lab), created, reference: base.map_or("Predicted from the ICC profile (absolute colorimetric)".into(), |b| format!("Computed from the ICC profile and the calibration of {}, not yet measured", label(b.serial))), patches, gray: BTreeMap::new(), device };
+    // only dye-sublimation printers need the sharpening
+    Ok(Rendered { rgb: if lab { im } else { sharpen(&im) }, chart: Some(chart), expect, embed })
 }
 fn text(im: &mut image::RgbImage, s: &str, x: f64, y: f64, size: f32, center: bool) {
     use ab_glyph::{Font, FontRef, ScaleFont};
@@ -630,6 +668,7 @@ fn sharpen(im: &image::RgbImage) -> image::RgbImage {
     }
     out
 }
+#[cfg(not(windows))]
 pub fn save_png(im: &image::RgbImage, p: &Path) -> Result<(), String> {
     im.save_with_format(p, image::ImageFormat::Png).map_err(|e| e.to_string())
 }

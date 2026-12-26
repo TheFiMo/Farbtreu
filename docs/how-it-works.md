@@ -169,6 +169,8 @@ Hue counts more than lightness, because a small lightness error is harmless whil
 
 The print file is 1748 × 1181 pixels at 300 dpi, with edges pre-sharpened because dye-sublimation prints are soft.
 
+**Photo lab:** a lab converts files to its printer itself. The file is therefore written in Adobe RGB (1998) with the profile embedded and without sharpening. The prediction $`f`$ runs from Adobe RGB through the profile of the lab, RGB or CMYK, relative colorimetric with black point compensation, and back to Lab. It assumes that the lab converts the same way.
+
 ## 9. Scenes
 
 A chart photo applies to photos of the same camera up to $`v`$ minutes before and after it, 10 by default. In practice the subject often comes first and the chart second, so both directions count equally. Between two charts at times $`t_A`$ and $`t_B`$, the border $`k`$ is placed where

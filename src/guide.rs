@@ -88,6 +88,7 @@ pub const GUIDE: [(&str, &[&str]); 11] = [
         "3. Calibrate: open the photo and click the middle of the neutral gray reference. The color cast of this print is now known. Or choose “Color chart” and measure all 24 patches against a purchased chart next to it.",
         "4. Check: look at the calibration photo, the color fit and the recommended eyedropper patch. Click the photo to enlarge it.",
         "Farbtreu copies the calibration photo to calibration-photos in your library folder. It stays visible even without the memory card. A new calibration replaces the copy of this chart.",
+        "Photo lab | Choose “Photo lab” and the ICC profile of the lab for your paper. RGB and CMYK profiles both work. Save the PNG, order it as a 10 × 15 cm print and switch off automatic image enhancement. The file is in Adobe RGB, do not convert it.",
         "Matte print | A Canon SELPHY prints semi-gloss or satin only from a memory card or USB flash drive. Use “Save for memory card (matte)” and follow the steps shown there.",
         "Calibrate once per print, after that the chart alone is enough. Every print is measured against the neutral gray reference, not against another chart. A ColorChecker or SpyderCheckr needs no calibration.",
         "Neutral gray or color chart? | Neutral gray is the standard and enough for most photos. A color chart is more accurate, above all for strong colors. Both need daylight.",

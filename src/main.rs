@@ -59,7 +59,7 @@ fn main() -> eframe::Result {
         if a == "--render" {
             let all = chart::load_all().unwrap_or_default();
             let b = base.parse::<u32>().ok().filter(|b| *b > 0).and_then(|b| all.iter().find(|c| c.serial == b));
-            match chart::render(2, "Corrected", "", Path::new(icc), b, kind == "card").and_then(|r| chart::save_png(&r.rgb, Path::new(out)).map(|()| r.expect)) {
+            match chart::render(2, "Corrected", "", Path::new(icc), b, kind == "card", chart::is_cmyk(Path::new(icc))).and_then(|r| r.save_png(Path::new(out)).map(|()| r.expect)) {
                 Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} target {s:?} expected {l:.1?}")),
                 Err(e) => println!("{e}"),
             }
@@ -76,7 +76,7 @@ fn main() -> eframe::Result {
                 std::process::exit(1);
             }
             let b = all.iter().find(|c| base > 0 && c.serial == base);
-            match chart::render(serial, name, printer, Path::new(icc), b, false).and_then(|r| chart::save_png(&r.rgb, Path::new(out)).and_then(|()| r.chart.map_or(Ok(()), |c| c.save())).map(|()| r.expect)) {
+            match chart::render(serial, name, printer, Path::new(icc), b, false, chart::is_cmyk(Path::new(icc))).and_then(|r| r.save_png(Path::new(out)).and_then(|()| r.chart.map_or(Ok(()), |c| c.save())).map(|()| r.expect)) {
                 Ok(e) => e.iter().for_each(|(n, s, l)| println!("{n:<14} target {s:?} expected {l:.1?}")),
                 Err(e) => println!("{e}"),
             }
@@ -144,6 +144,8 @@ struct Settings {
     /// Photos marked as goners are not copied or moved
     skip_goners: bool,
     icc: Option<PathBuf>,
+    /// A photo lab prints the chart, not the own printer
+    lab: bool,
     printer: String,
     /// Width of the images in the timeline
     thumb: f32,
@@ -172,7 +174,7 @@ enum Gauge {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), valid: 10, chart_photos: ChartPhotos::With, skip_goners: true, icc: None, printer: String::new(), thumb: 150.0, shots: Default::default(), window: Window::default() }
+        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), valid: 10, chart_photos: ChartPhotos::With, skip_goners: true, icc: None, lab: false, printer: String::new(), thumb: 150.0, shots: Default::default(), window: Window::default() }
     }
 }
 fn log_path() -> PathBuf {
@@ -430,6 +432,7 @@ struct App {
     render_id: u64,
     /// The preview for the current print settings has been requested or is done
     render_asked: bool,
+    render_error: Option<String>,
     view: View,
     /// Photo for which the view was last chosen
     viewed: Option<PathBuf>,
@@ -476,7 +479,7 @@ impl App {
             logo, ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
             manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, gauge: Gauge::Gray, restore, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
-            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
+            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, render_error: None, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
         if a.setup.is_some() {
             return a;
@@ -1071,7 +1074,7 @@ impl App {
                     self.sheet = Some(self.tex("chart", &im));
                     self.rendered = Some(r);
                 }
-                Msg::Rendered(id, Err(e)) if id == self.render_id => self.status = e,
+                Msg::Rendered(id, Err(e)) if id == self.render_id => self.render_error = Some(e),
                 Msg::Printed(r) => {
                     self.matte = false;
                     self.status = match r {
@@ -2735,7 +2738,7 @@ impl App {
             });
             let based = self.base.and_then(|b| self.charts.iter().find(|c| c.serial == b)).cloned();
             if let (Some(b), Some(i)) = (&based, &self.set.icc) {
-                if i.file_name().is_some_and(|n| n.to_string_lossy() != b.profile.as_str()) {
+                if chart::profile_name(i, self.set.lab) != b.profile {
                     ui.colored_label(WARN, "This calibration belongs to a different ICC profile");
                 }
             }
@@ -2750,15 +2753,30 @@ impl App {
             if exists && !self.card {
                 ui.colored_label(WARN, "This number is in use. Printing replaces the existing calibration.");
             }
+            ui.label("Printed by");
+            ui.horizontal(|ui| {
+                let old = self.set.lab;
+                ui.radio_value(&mut self.set.lab, false, "My printer");
+                ui.radio_value(&mut self.set.lab, true, "Photo lab").on_hover_text("You save the chart as a PNG in Adobe RGB and order the print. The lab converts it to its printer, the ICC profile only predicts the result.");
+                if old != self.set.lab {
+                    self.save_settings();
+                    changed = true;
+                }
+            });
             ui.label("ICC profile (printer and paper)");
             if ui.button("Choose profile …").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("ICC profile", &["icc", "icm"]).pick_file() {
+                    self.set.lab |= chart::is_cmyk(&p);
                     self.set.icc = Some(p);
                     self.save_settings();
                     changed = true;
                 }
             }
             ui.weak(self.set.icc.as_ref().map_or("not selected".into(), |p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()));
+            if let Some(e) = &self.render_error {
+                ui.colored_label(WARN, e);
+            }
+            if !self.set.lab {
             ui.label("Printer");
             let old = self.set.printer.clone();
             egui::ComboBox::from_id_salt("printer").width(290.0).selected_text(&self.set.printer).show_ui(ui, |ui| {
@@ -2777,8 +2795,9 @@ impl App {
                     Err(e) => self.status = e,
                 }
             }
+            }
             if changed {
-                self.rendered = None;
+                (self.rendered, self.render_error) = (None, None);
                 self.confirm = false;
                 self.render_asked = false;
             }
@@ -2787,9 +2806,10 @@ impl App {
                 self.render_asked = true;
                 self.render_id += 1;
                 let id = self.render_id;
-                let (s, n, p, i, card) = (self.serial, self.name.clone(), self.set.printer.clone(), self.set.icc.clone().unwrap_or_default(), self.card);
+                let (s, n, i, card, lab) = (self.serial, self.name.clone(), self.set.icc.clone().unwrap_or_default(), self.card, self.set.lab);
+                let p = if lab { "Photo lab".into() } else { self.set.printer.clone() };
                 self.spawn(move |tx| {
-                    let _ = tx.send(Msg::Rendered(id, chart::render(s, &n, &p, &i, based.as_ref(), card).map(Box::new)));
+                    let _ = tx.send(Msg::Rendered(id, chart::render(s, &n, &p, &i, based.as_ref(), card, lab).map(Box::new)));
                 });
             }
             if let Some(r) = &self.rendered {
@@ -2798,16 +2818,20 @@ impl App {
                 for ((n, _, l), d) in r.expect.iter().zip(&de).filter(|x| *x.1 > 2.0).take(if self.base.is_some() { 6 } else { 0 }) {
                     note(ui, format!("{}: outside the printer gamut, ΔE {}", (n).to_string(), self::num(*d, 1))).on_hover_text(format!("Prints as L {:.0}  a {:.0}  b {:.0}", l[0], l[1], l[2]));
                 }
-                if ui.button("Save as PNG …").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().set_file_name(format!("{}.png", label(self.serial))).save_file() {
-                        self.status = match chart::save_png(&r.rgb, &p) {
+                let lab = r.embed.is_some();
+                if lab {
+                    note(ui, "Order a 10 × 15 cm print and switch off every automatic image enhancement. Calibrate the print when it arrives.");
+                }
+                if if lab { primary(ui, true, "Save as PNG for the lab …") } else { ui.button("Save as PNG …").on_hover_text("Already in the colors of this printer and paper. Print it without color management.").clicked() } {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("PNG", &["png"]).set_file_name(format!("{}.png", if self.card { "GRAYCARD".into() } else { label(self.serial) })).save_file() {
+                        self.status = match r.save_png(&p) {
                             Ok(()) => match r.chart.clone() { Some(c) => self.printed_chart(c, "PNG saved. "), None => "PNG saved".into() },
                             Err(e) => e,
                         };
                     }
                 }
             }
-            if let Some(r) = self.rendered.as_ref().filter(|_| self.set.printer.to_uppercase().contains("SELPHY")) {
+            if let Some(r) = self.rendered.as_ref().filter(|r| r.embed.is_none() && self.set.printer.to_uppercase().contains("SELPHY")) {
                 if ui.button("Save for memory card (matte) …").on_hover_text(HELP_MATTE).clicked() {
                     let mut d = rfd::FileDialog::new().add_filter("JPEG", &["jpg"]).set_file_name(format!("{}.jpg", if self.card { "GRAYCARD".into() } else { label(self.serial) }));
                     if let Some(c) = scene::memory_card() {
@@ -2822,7 +2846,7 @@ impl App {
                     }
                 }
             }
-            if self.rendered.is_some() && !self.confirm && primary(ui, !self.set.printer.is_empty(), "Print") {
+            if self.rendered.as_ref().is_some_and(|r| r.embed.is_none()) && !self.confirm && primary(ui, !self.set.printer.is_empty(), "Print") {
                 self.confirm = true;
             }
             if self.confirm {
@@ -3538,7 +3562,7 @@ const WHITES: [(&str, &str, &str); 5] = [
 const HELP_WHITE: &str = "It does not have to be bright white, but it must reflect red, green and blue equally. The eye cannot judge that, it adapts.\n\nTo test a candidate, photograph it next to a reference you trust, in daylight, and compare both with the eyedropper of your raw editor. Similar temperature and tint mean it is suitable.\n\nThe calibration carries over to every later photo with this chart, so the better reference is worth the effort.";
 const HELP_LIST: &str = "Every print has its own number. It is printed on the chart and encoded in the markers. That is how Farbtreu finds the right calibration in every photo.\n\nFor normal use, one calibrated chart is enough.";
 const HELP_SYNC: &str = "Farbtreu backs up your library to the chosen folder, ideally in the cloud: charts with their calibration, calibration photos, camera profiles and the settings of this computer. This happens at start-up, after every calibration and after every transfer. Your other photos are not included.\n\nChoose the same folder on another computer and Farbtreu fetches charts, calibration photos and camera profiles from there. If two versions differ, the newer one wins. Nothing is deleted in the backup.\n\n“Move …” moves the folder with everything in it. If you moved it yourself, Farbtreu looks for it nearby and suggests what it finds.";
-const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.";
+const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.\n\nPhoto lab: choose the ICC profile of the lab for your paper, RGB or CMYK, and save the PNG. It is in Adobe RGB with the profile embedded. The profile of the lab is only used to predict the print, so do not convert the file.";
 const HELP_REF: &str = "The neutral gray reference is the yardstick: a surface that reflects all colors of light equally. Every chart is measured against it, not against another chart. That is why a chart may have a color cast of its own, as long as it is known.\n\nA gray card from the same printer is not suitable, it may have the same color cast. White PTFE thread seal tape, folded several times, works as a substitute.";
 const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nWith “Color chart”, all 24 patches are measured against a ColorChecker or SpyderCheckr next to your chart instead. The previous calibration is kept in the charts folder as .json.bak.";
 const FIELDS: [(&str, &str); 6] = [

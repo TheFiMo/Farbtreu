@@ -22,7 +22,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ![Checking a chart in Farbtreu](docs/images/check.png)
 
-- **Prints its own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, color managed through your printer's ICC profile. Every print has its own number and its own calibration.
+- **Prints its own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, color managed through your printer's ICC profile, or a PNG for a photo lab (RGB and CMYK profiles). Every print has its own number and its own calibration.
 - **Also reads purchased charts**: ColorChecker with 24 patches (Classic, Passport, Mini, Nano, XL, Mega; reference values from November 2014 onwards) and Datacolor SpyderCheckr (SpyderCheckr 24, and the right half of the SpyderCheckr and SpyderCheckr Photo).
 - **Scenes on a timeline**: every photo gets the nearest chart, taken before or after it. Drag dividers to correct the grouping.
 - **White balance by hand** for photos without a chart: an eyedropper on the RAW data, or temperature and tint.
@@ -33,7 +33,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ## Install
 
-**Windows 10/11 (64-bit):** download `Farbtreu-1.4.1.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** download `Farbtreu-1.5.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 

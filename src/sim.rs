@@ -117,7 +117,7 @@ pub fn shoot(s: &Shot, surface: Surface) -> Half {
 
 /// A self-printed chart and its surface
 pub fn own(serial: u32) -> (Chart, image::RgbImage) {
-    let r = crate::chart::render(serial, "t", "", std::path::Path::new("testdata/srgb.icc"), None, false).unwrap();
+    let r = crate::chart::render(serial, "t", "", std::path::Path::new("testdata/srgb.icc"), None, false, false).unwrap();
     let mut c = r.chart.unwrap();
     for (p, pos) in c.patches.iter_mut().zip(crate::chart::positions()) {
         let q = r.rgb.get_pixel(pos[0] as u32, pos[1] as u32).0.map(lin);

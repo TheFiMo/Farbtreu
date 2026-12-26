@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 (2026-12-26)
+
+- Charts from a photo lab: the PNG is saved in Adobe RGB with embedded profile, the ICC profile of the lab predicts the printed colors. CMYK profiles are supported
+- Errors in the ICC profile are shown next to the profile instead of only in the status bar
+
 ## 1.4.1 (2026-12-26)
 
 - Calibrating a print: choose between neutral gray (standard) and a color chart. The instructions, the list of suitable references and the calibration step follow the choice
