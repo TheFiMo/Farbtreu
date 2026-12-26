@@ -237,6 +237,18 @@ The last row is the floor for a 3×3 matrix with this camera in this light. It i
 
 “Hue and chroma only” sets the lightness of every patch to its true value and so leaves out the contrast curve of the camera. The standard profile was applied with its matrix and hue/saturation table for tungsten light, without its tone curve. Both neutralized rows use the gray patches of the ColorChecker itself, which is the best case and rarely available in practice. They show that the neutral point decides most of the result.
 
+**Same neutral point for all:** if the printed charts also get the neutral point of the ColorChecker's gray patches, only the colors are compared. Chroma is the sum over the 18 color patches, relative to the manufacturer values, averaged over the six photos:
+
+| Correction | Mean ΔE2000 | Chroma |
+|---|---|---|
+| Standard camera profile | 2.8 | 92 % |
+| Printed chart 1 | 2.9 | 106 % |
+| Printed chart 2 | 3.5 | 117 % |
+| Printed chart 3 | 3.1 | 109 % |
+| *ColorChecker, fitted to itself* | *2.1* | *100 %* |
+
+The standard profile is too dull, the printed charts are too vivid, mostly in yellow and orange.
+
 **What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
 
 **Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. The measurement has not been repeated in daylight yet.

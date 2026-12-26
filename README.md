@@ -125,7 +125,19 @@ What do these numbers mean? As a rough guide, it depends on the color and the vi
 
 **So a good ICC profile and a calibrated gray patch are probably all you need.** The gray reference costs next to nothing and brings the biggest single gain on the print. The fan deck improves the numbers a little more, but in the photo at the top of this page the difference is only ΔE 0.6 on average, which is practically invisible. Without the gray reference, the same photo turns visibly yellower (ΔE 2.1).
 
-**White balance does most of the work.** If you hit it perfectly, the standard camera profile was even better than the printed chart under this lamp. The hard part is hitting it, in every scene, without a neutral surface in the picture and without trusting your eyes. That is what the chart is for. Part of the JPEG's error is not a mistake either: the camera adds contrast and keeps some of the warm light on purpose.
+**White balance does most of the work, and it is the hard part.** The 2.8 of the standard camera profile is a best case: its white balance was set on the gray patches of the very ColorChecker it was tested on. In a real scene there is rarely a neutral surface to click on, and judging it by eye is what this project wants to avoid. With the same perfect white balance, the printed charts reach 2.9 to 3.5.
+
+**A similar error does not mean a similar picture.** The two miss in opposite directions:
+
+| Correction | Color intensity (chroma, true value = 100 %) |
+|---|---|
+| Standard camera profile | 92 % (duller, green only 79 %) |
+| Home-printed charts | 106 to 116 % (more vivid, yellow 120 to 140 %) |
+| ColorChecker | 100 % |
+
+That is why photos corrected with the printed chart look clearly more vivid. The truth lies in between. If you own a ColorChecker, calibrate your print against it once.
+
+Part of the JPEG's error is not a mistake either: the camera adds contrast and keeps some of the warm light on purpose.
 
 The largest remaining errors are strong yellows and oranges, which come out too saturated.
 
