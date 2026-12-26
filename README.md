@@ -6,7 +6,7 @@
 
 ![The same photo before and after the correction](docs/images/before-after.jpg)
 
-*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. Nothing was adjusted by eye.*
+*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone. Only the exposure was lowered by hand, by 0.8 stops, to keep the mood of the dusk.*
 
 ## Why this exists
 
