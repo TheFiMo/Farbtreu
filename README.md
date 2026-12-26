@@ -35,12 +35,14 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 **What you gain:** neutral white balance in every light, lively and believable colors, and the same look across a whole series. No guessing with sliders. One photo of the chart per scene is enough.
 
-**Four ways to get there, best accuracy first:**
+> **Recommended: order a fine art print online.** For a few euros, a photo lab prints your chart on bright white, matte cotton paper. No printer needed, no glare, neutral grays, and the lab provides the matching color profile. A good choice is Hahnemühle Photo Rag, the most neutral white in the [paper comparison](docs/how-it-works.md#13-paper-comparison). Calibrate it once and you are ready to go.
+
+**All four ways, most accurate first:**
 
 | Way | Rough cost | What to expect |
 |---|---|---|
 | **1. Buy a chart**: ColorChecker or SpyderCheckr | from about 80 € | Most accurate. Works right away, no calibration needed |
-| **2. Order a print** on matte fine art paper from a photo lab | about 5 € plus 5 € shipping | **Best value.** Neutral paper and a well-fitting color profile. Its accuracy in photos has not been measured yet |
+| **2. Order a print** on matte fine art paper from a photo lab | about 5 € plus 5 € shipping | **Recommended, best value.** Its accuracy in photos has not been measured yet |
 | **3. Print it yourself** on a photo printer within reach | the price of one photo print | With a gray reference, it cuts the color error of the camera JPEG in half. Look online for an ICC profile that matches your printer **and** paper |
 | **4. Order a standard matte photo print** | well under 1 € plus shipping | Fine as a spare. The paper is slightly bluish |
 
@@ -62,7 +64,7 @@ On first start, Farbtreu asks where to keep its library and, optionally, where t
 
 ## Quick start
 
-1. **Charts → Print**: choose your printer's ICC profile and print. Switch off all color enhancement in the printer driver.
+1. **Charts → Print**: save the chart for a photo lab (recommended), or print it yourself with your printer's ICC profile. Switch off all color enhancement.
 2. Photograph the print next to a neutral gray reference in even daylight.
 3. **Calibrate**: click the reference in that photo. The chart is now calibrated. If you own a ColorChecker or SpyderCheckr, you can measure all 24 patches against it instead.
 4. Take one photo of the chart in every new light, shortly before or after your subject.
