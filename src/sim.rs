@@ -1,6 +1,6 @@
 //! Simulated chart photos: two halves with a hinge between them, seen through a pinhole camera, each half in its own
 //! light and with its own reflection. Only for tests.
-use crate::chart::{B, Chart, H, HB};
+use crate::chart::{B, Chart, H, HB, is_factory, spyder};
 use crate::core::*;
 use rayon::prelude::*;
 
@@ -153,6 +153,27 @@ pub fn passport_surface(x: f64, y: f64) -> Option<V3> {
         if i < 12 { lab_rgb([80.0 - t, (t - 6.0) * 0.8, (t - 6.0) * 1.6]) } else { lab_rgb([60.0, 45.0 * (t * 0.52).cos(), 45.0 * (t * 0.52).sin()]) }
     })
 }
+/// Columns A to D of the large SpyderCheckr, left of the hinge
+const LEFT: [[V3; 4]; 6] = [
+    [[61.35, 34.81, 18.38], [82.68, 5.03, 3.02], [85.42, 9.41, 14.49], [92.72, 1.89, 2.76]],
+    [[75.5, 5.84, 50.42], [82.25, -2.42, 3.78], [74.28, 9.05, 27.21], [88.85, 1.59, 2.27]],
+    [[66.82, -25.06, 23.47], [82.29, 2.2, -2.04], [64.57, 12.39, 37.24], [73.42, 0.99, 1.89]],
+    [[60.53, -22.62, -20.4], [24.89, 4.43, 0.78], [44.49, 17.23, 26.24], [57.15, 0.57, 1.19]],
+    [[59.66, -2.03, -28.46], [25.16, -3.88, 2.13], [25.29, 7.95, 8.87], [41.57, 0.24, 1.45]],
+    [[59.15, 30.83, -5.72], [26.13, 2.61, -5.03], [22.67, 2.11, -1.1], [25.65, 1.24, 0.05]],
+];
+/// Surface of an open SpyderCheckr with 48 patches: columns A to D left, E to H right of the hinge, both upright
+pub fn spyder_surface(x: f64, y: f64) -> Option<V3> {
+    const P: f64 = 180.0;
+    let page = x >= HB as f64;
+    let (u, v) = ((x - if page { HB as f64 } else { 0.0 } - (HB as f64 - 3.0 * P) / 2.0) / P, (y - (H as f64 - 5.0 * P) / 2.0) / P);
+    let (a, b) = (u.round(), v.round());
+    if !(0.0..4.0).contains(&a) || !(0.0..6.0).contains(&b) || (u - a).abs() > 0.42 || (v - b).abs() > 0.42 {
+        return Some([0.02; 3]);
+    }
+    let (a, b) = (a as usize, b as usize);
+    Some(lab_rgb(if page { spyder().patches[(3 - a) * 6 + b].lab } else { LEFT[b][a] }))
+}
 
 pub struct Outcome {
     /// Mean color difference that the correction itself reports
@@ -171,9 +192,9 @@ pub fn judge(s: &Shot, c: &Chart, surface: Surface) -> Option<Result<Outcome, St
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         *v += s.misprint * (f64::from(seed >> 16) / 32768.0 - 1.0);
     }
-    let f = if c.serial == 0 { find_passport(&b)? } else { find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == c.serial)? };
+    let f = if is_factory(c.serial) { find_factory(&b).filter(|f| f.serial == c.serial)? } else { find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == c.serial)? };
     Some(measure(&b, &f).and_then(|m| correction(&m, &known, "k")).map(|k| {
-        let sides: &[usize] = if c.serial == 0 { &[1] } else { &[0, 1] };
+        let sides: &[usize] = if is_factory(c.serial) { &[1] } else { &[0, 1] };
         let light: V3 = std::array::from_fn(|n| sides.iter().map(|&h| s.light[h][n] / s.light[h][1]).sum::<f64>() / sides.len() as f64);
         let see = |t: V3| { let v = mv(&CAM, t); mv(&k.matrix, std::array::from_fn(|n| v[n] * light[n])) };
         let g = 1.0 / see([1.0; 3])[1];
@@ -240,11 +261,14 @@ mod tests {
         let (c, im) = own(3);
         let paper = |x: f64, y: f64| im.get_pixel_checked(x as u32, y as u32).map(|p| p.0.map(lin));
         let p = crate::chart::passport();
+        let q = spyder();
         let tough = Shot { fold: [18.0, 28.0], yaw: -22.0, pitch: 18.0, roll: 25.0, width: 700.0, light: [[0.7; 3], [1.0; 3]], veil: [0.03, 0.12], blur: 1.0, ..Shot::default() };
         for s in [Shot::default(), Shot { fold: [45.0; 2], ..Shot::default() }, Shot { yaw: 55.0, ..Shot::default() }, tough] {
             let (a, b) = (judge(&s, &c, &paper).expect("own chart").unwrap(), judge(&s, &p, &passport_surface).expect("ColorChecker").unwrap());
             println!("{:.2} {:.2} | {:.2} {:.2}", a.real, a.worst, b.real, b.worst);
-            assert!(a.real < 0.5 && b.real < 0.5, "{s:?}");
+            let y = judge(&s, &q, &spyder_surface).expect("SpyderCheckr").unwrap();
+            println!("SpyderCheckr {:.2} {:.2}", y.real, y.worst);
+            assert!(a.real < 0.5 && b.real < 0.5 && y.real < 0.5, "{s:?}");
         }
         // finger on a patch, halves in light of different color
         let s = Shot { finger: Some([1130.0, 900.0, 70.0]), light: [[1.05, 1.0, 0.95], [0.95, 1.0, 1.05]], ..Shot::default() };
@@ -255,13 +279,13 @@ mod tests {
     fn table() {
         let (c, im) = own(3);
         let paper = |x: f64, y: f64| im.get_pixel_checked(x as u32, y as u32).map(|p| p.0.map(lin));
-        let p = crate::chart::passport();
-        println!("{:<52} {:^24} {:^24}", "", "own chart", "ColorChecker");
-        println!("{:<52} {:>7} {:>7} {:>7}  {:>7} {:>7} {:>7}", "case", "fit", "real", "worst", "fit", "real", "worst");
+        let (p, q) = (crate::chart::passport(), spyder());
+        println!("{:<52} {:^24} {:^24} {:^24}", "", "own chart", "ColorChecker", "SpyderCheckr");
+        println!("{:<52} {:>7} {:>7} {:>7}  {:>7} {:>7} {:>7}  {:>7} {:>7} {:>7}", "case", "fit", "real", "worst", "fit", "real", "worst", "fit", "real", "worst");
         let only = std::env::var("FARBTREU_CASES").unwrap_or_default();
         for (n, s) in cases().into_iter().filter(|c| c.0.contains(&only)) {
             let show = |r: Option<Result<Outcome, String>>| match r { None => format!("{:>23}", "NOT FOUND"), Some(Err(e)) => format!("{:>23}", &e[..e.len().min(23)]), Some(Ok(o)) => format!("{:7.2} {:7.2} {:7.2}", o.fit, o.real, o.worst) };
-            println!("{n:<52} {}  {}", show(judge(&s, &c, &paper)), show(judge(&s, &p, &passport_surface)));
+            println!("{n:<52} {}  {}  {}", show(judge(&s, &c, &paper)), show(judge(&s, &p, &passport_surface)), show(judge(&s, &q, &spyder_surface)));
         }
     }
 }

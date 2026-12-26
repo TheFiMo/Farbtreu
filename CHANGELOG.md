@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (2026-12-26)
+
+- Datacolor SpyderCheckr: SpyderCheckr 24 and the right half of the SpyderCheckr and SpyderCheckr Photo are found and evaluated
+- White balance by hand for photos without a chart: temperature and tint, or an eyedropper in the photo. Can be reused for other photos and whole scenes
+- Mark photos as keeper (K) or goner (G), filter by mark, leave goners out when copying or moving. Marks are written to the XMP file as pick flags
+- Undo also works in the second step
+
 ## 1.2.0 (2026-12-26)
 
 - Reflections on the chart are calculated and subtracted, separately for each half

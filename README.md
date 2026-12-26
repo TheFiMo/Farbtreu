@@ -4,7 +4,9 @@
 
 *Farbtreu* is German for "true to color".
 
-![Checking a chart in Farbtreu](docs/images/check.png)
+![The same photo before and after the correction](docs/images/before-after.jpg)
+
+*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. Nothing was adjusted by eye.*
 
 ## Why this exists
 
@@ -14,16 +16,20 @@ Correcting colors by hand takes time, and the result depends on the light, the s
 
 Photograph the chart once per scene. Farbtreu finds it in your RAW files, measures it, works out which photos were taken in the same light, and writes white balance and a camera profile next to every photo. Lightroom Classic and Camera Raw pick them up on import. Your RAW files are never modified.
 
+![Checking a chart in Farbtreu](docs/images/check.png)
+
 - **Prints its own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, color managed through your printer's ICC profile. Every print has its own number and its own calibration.
-- **Also reads a ColorChecker** with 24 patches (Classic, Passport, Mini; reference values from November 2014 onwards).
+- **Also reads purchased charts**: ColorChecker with 24 patches (Classic, Passport, Mini; reference values from November 2014 onwards) and Datacolor SpyderCheckr (SpyderCheckr 24, and the right half of the SpyderCheckr and SpyderCheckr Photo).
 - **Scenes on a timeline**: every photo gets the nearest chart, taken before or after it. Drag dividers to correct the grouping.
+- **White balance by hand** for photos without a chart: an eyedropper on the RAW data, or temperature and tint.
+- **Quick sorting**: mark keepers and goners with a key, filter, and leave goners out of the transfer.
 - **Before/after view and fit report** with ΔE2000 for every patch and a cross-check on patches the fit has not seen.
 - **Standard output**: temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your raw editor.
 - **Library backup** to a folder of your choice, for example in the cloud, shared between your computers.
 
 ## Install
 
-**Windows 10/11 (64-bit):** run `Farbtreu-1.2.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** run `Farbtreu-1.3.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 

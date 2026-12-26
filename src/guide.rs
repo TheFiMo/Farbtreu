@@ -1,5 +1,5 @@
 //! Guide in the "Help" tab. Lines with "1. " are steps, with "- " bullets, "term | text" an explanation.
-pub const GUIDE: [(&str, &[&str]); 10] = [
+pub const GUIDE: [(&str, &[&str]); 11] = [
     ("Quick start", &[
         "Farbtreu uses a test chart to measure how light and camera distort colors, and stores the matching correction next to every RAW photo. The RAW file itself is never changed.",
         "1. In every new light, take one photo of the chart, shortly before or after your subject. In steady light, one every 10 minutes is enough.",
@@ -28,9 +28,10 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "Chart photos | Are always corrected. Taken directly after one another, they share a scene.",
         "Single photos | Select them and press or click the number of the scene. Or drag them onto the scene. Shift+click on a band selects all photos of the section.",
         "Automatic button | After a confirmation, drops all manual dividers and assignments in the open photos.",
-        "Keys | 1 to 9 scene, 0 no correction, A all automatic, X divider, arrows to browse, Shift+arrows to extend, Ctrl+A all, Ctrl+Z undo.",
+        "Keepers and goners | K marks a keeper, G a goner, U removes the mark. After a single photo the next one follows, so you can sort a whole card quickly. In step 2 the list can be filtered by mark. Nothing is deleted.",
+        "Keys | 1 to 9 scene, 0 no correction, A all automatic, X divider, K keeper, G goner, U unmark, arrows to browse, Shift+arrows to extend, Ctrl+A all, Ctrl+Z undo.",
         "Different light? | Hint that the camera measured a clearly different color or brightness than at the chart. It is only a suspicion, nothing is assigned by itself. If the scene is right after all, press its number and the hint disappears.",
-        "Remembering | Manual assignments are kept, even if you insert the card again later: scenes.json in your library folder. “Automatic” drops them.",
+        "Remembering | Manual assignments, marks and white balance by hand are kept, even if you insert the card again later: scenes.json in your library folder. “Automatic” drops them.",
         "- You can also choose another scene on the right in step “2 Correction”.",
         "- If a chart was missed, “Look for a chart in this photo” helps.",
         "Split | Before on the left of the slider, after on the right. Drag it or click in the image to move it.",
@@ -61,10 +62,19 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "1. Restart it so that it knows the camera profile.",
         "2. In the import dialog, set the develop settings to “None”. Otherwise a preset overwrites all values from Farbtreu.",
         "3. Import. White balance, profile and corrections are set on the sliders, also apply to a direct export and can still be changed.",
+        "Keepers and goners | Copying and moving leave goners out, unless you uncheck it. They stay where they are. Marks are stored in the XMP file as flag “picked” or “rejected”. Current raw editors read them on import, otherwise filter in Farbtreu.",
         "Chart photos | Choose whether they stay with the others, go to the subfolder “Charts”, are left out or are deleted afterwards. Finished photos keep their correction either way. Only with the chart photos can it be calculated again later. Farbtreu asks before deleting and keeps charts that are still needed by photos outside the selection.",
         "RAW and XMP files must have the same name and be in the same folder.",
     ]),
-    ("White balance with the eyedropper", &[
+    ("White balance without a chart", &[
+        "Photos without a chart get their white balance in step “2 Correction” on the right, under “White balance by hand”.",
+        "Eyedropper | Click it, then something in the photo that is gray or white in reality: a gray card, concrete, a white wall. Farbtreu measures the spot in the RAW data. Colored light from a lamp or lawn next to it falsifies the result.",
+        "Temperature and tint | Drag the values, or click and type.",
+        "Several photos | Select them first, the value applies to all of them that have no chart. Or “Apply to whole scene”.",
+        "From another photo | If only one photo from the same light shows something neutral, for example a gray card, measure it there. Then select the others and choose “Use … again”.",
+        "This removes the color cast. Unlike a chart it does not correct single hues. As soon as a chart applies to a photo, the chart counts.",
+    ]),
+    ("Eyedropper in the raw editor", &[
         "Not needed if you use the values from Farbtreu.",
         "1. Click the patch of the chart with the blue outline. It has the smallest color cast.",
         "2. Enter the offset Farbtreu shows for this scene on the right under “Correction”.",
@@ -77,7 +87,9 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "4. Check: look at the calibration photo, the color fit and the recommended eyedropper patch. Click the photo to enlarge it.",
         "Farbtreu copies the calibration photo to calibration-photos in your library folder. It stays visible even without the memory card. A new calibration replaces the copy of this chart.",
         "Matte print | A Canon SELPHY prints semi-gloss or satin only from a memory card or USB flash drive. Use “Save for memory card (matte)” and follow the steps shown there.",
-        "Calibrate once per print, after that the chart alone is enough. Every print is measured against the neutral gray reference, not against another chart. A ColorChecker needs no calibration.",
+        "Calibrate once per print, after that the chart alone is enough. Every print is measured against the neutral gray reference, not against another chart. A ColorChecker or SpyderCheckr needs no calibration.",
+        "ColorChecker | 24 patches: Classic, Passport or Mini, made since November 2014.",
+        "SpyderCheckr | SpyderCheckr 24 and the right half of the SpyderCheckr and SpyderCheckr Photo, columns E to H. The left half may be visible, it is not used.",
         "Choose a cloud folder under “Backup”. It then holds charts, calibration photos, camera profiles and settings, and all your computers know the same charts. “Move …” moves the folder.",
     ]),
     ("When something is wrong", &[

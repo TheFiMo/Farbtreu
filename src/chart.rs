@@ -71,8 +71,39 @@ const CLASSIC: [(&str, V3); 24] = [
 pub fn passport() -> Chart {
     let patches: Vec<Patch> = CLASSIC.iter().enumerate().map(|(i, (n, lab))| Patch { id: format!("{}{}", ["A", "B", "C", "D"][i / 6], i % 6 + 1), name: (*n).into(), lab: *lab }).collect();
     // Neutral 8 / 6.5 / 5 are spectrally flat; their small residual color is divided out
-    let gray = patches[19..22].iter().map(|p| { let c = crate::core::lab_rgb(p.lab); (p.id.clone(), [c[0] / c[1], c[2] / c[1]]) }).collect();
+    let gray = residual(&patches[19..22]);
     Chart { serial: PASSPORT, name: "ColorChecker Passport Photo 2 / Classic 24".into(), printer: "Calibrite / X-Rite".into(), profile: "no printer profile".into(), created: "made since November 2014".into(), reference: "Manufacturer values".into(), patches, gray, device: vec![] }
+}
+/// The 24 standard colors of a Datacolor SpyderCheckr. The SpyderCheckr 24 and the right half of the SpyderCheckr and
+/// SpyderCheckr Photo carry the same patches in the same places.
+pub const SPYDER: u32 = 1000;
+/// Manufacturer values "SpyderCheckr Color Data V2" (2018). The card stands upright with columns E to H and rows 1 to 6;
+/// here it lies on its side, so that the grays are the last row as on the ColorChecker.
+const CHECKR: [(&str, V3); 24] = [
+    ("Aqua", [70.19, -31.85, 1.98]), ("Lavender", [54.38, 8.84, -25.71]), ("Evergreen", [42.03, -15.78, 22.93]), ("Steel blue", [48.82, -5.11, -23.08]), ("Light skin", [65.1, 18.14, 18.68]), ("Dark skin", [36.13, 14.15, 15.78]),
+    ("Orange", [60.94, 38.21, 61.31]), ("Blueprint", [37.8, 7.3, -43.04]), ("Pink", [49.81, 48.5, 15.76]), ("Violet", [28.88, 19.36, -24.48]), ("Apple green", [72.45, -23.57, 60.47]), ("Sunflower", [71.65, 23.74, 72.28]),
+    ("Cyan", [47.12, -32.52, -28.75]), ("Magenta", [50.49, 53.45, -13.55]), ("Yellow", [83.61, 3.36, 87.02]), ("Red", [41.05, 60.75, 31.17]), ("Green", [54.14, -40.76, 34.75]), ("Blue", [24.75, 13.78, -49.48]),
+    ("Card white", [96.04, 2.16, 2.6]), ("20 % gray", [80.44, 1.17, 2.05]), ("40 % gray", [65.52, 0.69, 1.86]), ("60 % gray", [49.62, 0.58, 1.56]), ("80 % gray", [33.55, 0.35, 1.4]), ("Card black", [16.91, 1.43, -0.81]),
+];
+pub fn spyder() -> Chart {
+    let patches: Vec<Patch> = CHECKR.iter().enumerate().map(|(i, (n, lab))| Patch { id: format!("{}{}", ["H", "G", "F", "E"][i / 6], i % 6 + 1), name: (*n).into(), lab: *lab }).collect();
+    let gray = residual(&patches[19..22]);
+    Chart { serial: SPYDER, name: "SpyderCheckr, SpyderCheckr 24 / Photo".into(), printer: "Datacolor".into(), profile: "no printer profile".into(), created: "columns E to H".into(), reference: "Manufacturer values, version 2".into(), patches, gray, device: vec![] }
+}
+/// Small color cast of gray patches according to their reference values: [R/G, B/G]
+fn residual(p: &[Patch]) -> BTreeMap<String, [f64; 2]> {
+    p.iter().map(|p| { let c = crate::core::lab_rgb(p.lab); (p.id.clone(), [c[0] / c[1], c[2] / c[1]]) }).collect()
+}
+/// Purchased charts: known colors, no number, no markers
+pub fn factory() -> [Chart; 2] {
+    [passport(), spyder()]
+}
+pub fn is_factory(serial: u32) -> bool {
+    serial == PASSPORT || serial == SPYDER
+}
+/// Purchased charts first, then the prints by number
+pub fn rank(serial: u32) -> (bool, u32) {
+    (!is_factory(serial), serial)
 }
 /// Texts and file names of versions before 1.0, which were German.
 const OLD_TEXT: &[(&str, &str)] = &[
@@ -113,6 +144,9 @@ pub fn upgrade_library() {
 pub fn label(serial: u32) -> String {
     if serial == PASSPORT {
         return "Passport".into();
+    }
+    if serial == SPYDER {
+        return "SpyderCheckr".into();
     }
     format!("FT-{serial:04}")
 }
@@ -191,7 +225,7 @@ impl Chart {
 }
 pub fn load_all() -> Result<Vec<Chart>, String> {
     std::fs::create_dir_all(home().join("charts")).map_err(|e| e.to_string())?;
-    let mut v = vec![passport()];
+    let mut v = factory().to_vec();
     for e in std::fs::read_dir(home().join("charts")).map_err(|e| e.to_string())?.flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "json") {
@@ -199,12 +233,12 @@ pub fn load_all() -> Result<Vec<Chart>, String> {
             if c.patches.len() != 24 {
                 return Err(format!("{}: expected 24 patches", p.display()));
             }
-            if c.serial != PASSPORT {
+            if !is_factory(c.serial) {
                 v.push(c.english());
             }
         }
     }
-    v.sort_by_key(|c| c.serial);
+    v.sort_by_key(|c| rank(c.serial));
     Ok(v)
 }
 

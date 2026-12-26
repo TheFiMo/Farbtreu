@@ -27,6 +27,18 @@ A homography $`H`$ maps chart coordinates to image coordinates:
 
 $`H`$ has eight degrees of freedom and is found by least squares from up to 16 points per half. The halves are solved separately, so the chart may be folded in the middle.
 
+### Purchased charts
+
+A ColorChecker or SpyderCheckr has no markers. Farbtreu looks for plain areas of similar size, grows a grid from them that may follow the perspective, and tries every 6×4 section in four rotations. A section counts if a matrix maps its 24 colors to the known ones with a mean ΔE of at most 9. The chart with the smallest error wins, so both types are told apart by their colors alone.
+
+| Chart | Patches | Reference values |
+|---|---|---|
+| ColorChecker Classic, Passport, Mini | all 24 | X-Rite, November 2014 onwards |
+| SpyderCheckr 24 | all 24 | Datacolor, "SpyderCheckr Color Data V2" |
+| SpyderCheckr, SpyderCheckr Photo | right half, columns E to H | the same |
+
+Both list a small color cast for their gray patches, which is divided out. For the SpyderCheckr it is about +4 % in red and −4 % in blue. An [independent measurement](https://www.chromaxion.com/information/SpyderCheckr_Technical_Report.pdf) of one early card from 2010 found −1 % and −2 %. The manufacturer values are used, but the white balance from a SpyderCheckr is uncertain by that difference.
+
 ## 2. Measuring
 
 Farbtreu reads the linear sensor data, one RGB value per 2×2 Bayer block, and takes the median over the center of each patch. Medians ignore dust and hot pixels. Patches above 97 % of saturation are discarded.
@@ -51,7 +63,7 @@ A glossy or satin surface adds reflected light. Within one half it is roughly th
 c_i = I_h\,(r_i + v_h)
 ```
 
-with the light $`I_h`$, the camera response $`r_i`$ to the patch and the reflection $`v_h`$. A 3×3 matrix has no constant term and cannot absorb $`v_h`$. Farbtreu searches the pair $`(v_1, v_2) \ge 0`$ with the smallest mean ΔE after the matrix fit and subtracts it. Values below 1 % of a white surface are ignored. The ColorChecker has one value for all patches.
+with the light $`I_h`$, the camera response $`r_i`$ to the patch and the reflection $`v_h`$. A 3×3 matrix has no constant term and cannot absorb $`v_h`$. Farbtreu searches the pair $`(v_1, v_2) \ge 0`$ with the smallest mean ΔE after the matrix fit and subtracts it. Values below 1 % of a white surface are ignored. Purchased charts have one value for all patches.
 
 On the first real walk, four of 15 charts showed reflections of 6 to 15 %. Compared with charts taken minutes before or after, the error fell from ΔE 5.9 to 0.7 in the clearest case.
 
@@ -59,7 +71,7 @@ A patch that misses its color by more than ΔE 10 and by more than five times th
 
 ### Simulation
 
-`src/sim.rs` renders both chart types through a pinhole camera: turned, tilted, folded, small, blurred, noisy, unevenly lit, reflecting and partly covered. `cargo test --release table -- --ignored --nocapture` prints the complete table. The genuine ColorChecker has only been tested in this simulation so far.
+`src/sim.rs` renders all chart types through a pinhole camera: turned, tilted, folded, small, blurred, noisy, unevenly lit, reflecting and partly covered. `cargo test --release table -- --ignored --nocapture` prints the complete table. A genuine ColorChecker or SpyderCheckr has only been tested in this simulation so far.
 
 ## 3. Neutral point
 
@@ -125,6 +137,10 @@ T_{k+1} = \mathrm{CCT}\!\left( C(T_k)^{-1}\, n \right)
 
 CCT is Robertson's method: 31 lines of constant color temperature in the CIE 1960 (u, v) diagram, interpolated between neighbors. The distance from the Planckian locus becomes the tint. The result is only used if it reproduces $`n`$ to within 1 %.
 
+### Without a chart
+
+The eyedropper takes the median over 17×17 raw pixels around the clicked spot as $`n`$ and goes the same way. The photo keeps the standard profile of the camera, so single hues are not corrected. The preview uses $`C(T)^{-1}`$ with the white point moved to D50.
+
 ## 7. Camera profile
 
 The DCP profile keeps the color matrices of the standard profile, so temperature and tint mean the same as everywhere else. Its forward matrix carries the measured correction:
@@ -168,6 +184,10 @@ Farbtreu also compares the camera's own light value and auto white balance with 
 ## 10. Finishing (optional)
 
 Finishing is taste, not correction, and can be switched off. The exposure is raised until the 95th luminance percentile reaches a fixed level, by at most 2.5 stops and never downwards. Highlights and blacks follow from the 99.5th and 1st percentile. Everything is written as ordinary slider values.
+
+## 11. Marks
+
+Keeper and goner are written as `xmpDM:pick` (1 or -1) and `xmpDM:good`. A removed mark is written as 0, photos that were never marked are not touched.
 
 ## Limits of the method
 

@@ -148,13 +148,13 @@ pub fn scan(path: &Path) -> Photo {
     p
 }
 
-/// Look for charts in the preview. If both kinds are visible, the Passport counts (manufacturer values).
+/// Look for charts in the preview. If both kinds are visible, the purchased one counts (manufacturer values).
 fn scan_chart(im: &image::DynamicImage) -> Option<u32> {
     let c = im.to_rgb8();
     let lin: Vec<f32> = (0..256).map(|v| { let v = v as f32 / 255.0; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }).collect();
     let half = Half { w: c.width() as usize, h: c.height() as usize, px: c.pixels().map(|p| p.0.map(|v| lin[v as usize])).collect(), orient: 1, model: String::new() };
     let g = im.to_luma8();
-    find_passport(&half).or_else(|| find_chart(&Gray { w: half.w, h: half.h, px: g.into_raw() })).map(|f| f.serial)
+    find_factory(&half).or_else(|| find_chart(&Gray { w: half.w, h: half.h, px: g.into_raw() })).map(|f| f.serial)
 }
 
 /// Full evaluation of the chart photo from the RAW data.
@@ -163,7 +163,7 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let half = load_half(&bytes)?;
     let mut own = find_charts(&Gray::from_half(&half));
-    let pass = find_passport(&half);
+    let pass = find_factory(&half);
     if own.is_empty() && pass.is_none() {
         own = find_charts(&Gray::full(&bytes)?).into_iter().map(Found::halved).collect();
     }
@@ -201,13 +201,14 @@ const NOT_FOUND: &str = "Chart not found in the RAW file (move closer, do not co
 fn load(path: &Path) -> Result<Half, String> {
     load_half(&fs::read(path).map_err(|e| e.to_string())?)
 }
-/// Measures a self-printed chart against the Passport next to it in the same photo. Hue and saturation come from the
+/// Measures a self-printed chart against a purchased one next to it in the same photo. Hue and saturation come from the
 /// measurement, the overall lightness from the previous reference (the light is never equally bright everywhere).
 pub fn remeasure(path: &Path, charts: &[Chart]) -> Result<Chart, String> {
     let b = load(path)?;
-    let p = find_passport(&b).ok_or("Passport not found")?;
+    let p = find_factory(&b).ok_or("ColorChecker or SpyderCheckr not found")?;
     let f = find_chart(&Gray::from_half(&b)).ok_or("Self-printed chart not found: both must be in the same photo")?;
-    let k = correction(&measure(&b, &p)?, &crate::chart::passport(), &b.model)?;
+    let known = crate::chart::factory().into_iter().find(|c| c.serial == p.serial).ok_or(NOT_FOUND)?;
+    let k = correction(&measure(&b, &p)?, &known, &b.model)?;
     let m = measure(&b, &f)?;
     let c = charts.iter().find(|c| c.serial == f.serial).cloned().ok_or("No calibration data for this chart")?;
     absorb(c, &m, &k)
@@ -225,15 +226,12 @@ fn absorb(mut c: Chart, m: &Measured, k: &Correction) -> Result<Chart, String> {
         p.lab = xyz_lab(x.map(|v| v * s)).map(|v| (v * 100.0).round() / 100.0);
     }
     c.gray = (18..23).map(|i| (c.patches[i].id.clone(), [m.cam[i][0] / m.cam[i][1] / k.neutral[0], m.cam[i][2] / m.cam[i][1] / k.neutral[2]].map(|v| (v * 1e4).round() / 1e4))).collect();
-    c.reference = format!("Measured against a ColorChecker Passport, {}", crate::chart::today());
+    c.reference = format!("Measured against a {}, {}", if k.serial == crate::chart::PASSPORT { "ColorChecker Passport" } else { "SpyderCheckr" }, crate::chart::today());
     Ok(c)
 }
-/// Calibrates the gray patches against a neutral surface. `u`, `v`: position in the upright image, 0..1.
-pub fn calibrate(path: &Path, u: f64, v: f64, charts: &[Chart], serial: u32) -> Result<Chart, String> {
-    let b = load(path)?;
-    // calibrate exactly the selected chart, never silently a different one
-    let f = find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == serial).ok_or(NOT_FOUND)?;
-    let (x, y) = match b.orient {
+/// Position in the upright image -> position on the sensor, both 0..1
+fn on_sensor(orient: u16, u: f64, v: f64) -> (f64, f64) {
+    match orient {
         2 => (1.0 - u, v),
         3 => (1.0 - u, 1.0 - v),
         4 => (u, 1.0 - v),
@@ -242,7 +240,29 @@ pub fn calibrate(path: &Path, u: f64, v: f64, charts: &[Chart], serial: u32) -> 
         7 => (1.0 - v, 1.0 - u),
         8 => (1.0 - v, u),
         _ => (u, v),
-    };
+    }
+}
+/// Eyedropper: white balance with which this spot of the photo becomes neutral. `u`, `v` as in `calibrate`.
+pub fn neutral_spot(path: &Path, u: f64, v: f64) -> Result<(u32, i32), String> {
+    let b = load(path)?;
+    let (x, y) = on_sensor(b.orient, u, v);
+    let p = sample_spot(&b, (x * b.w as f64) as usize, (y * b.h as f64) as usize, 8);
+    if p[1] < 0.004 || p.iter().any(|c| *c > 0.95) {
+        return Err("This spot is too dark or overexposed, click another one".into());
+    }
+    let std = standard(&b.model).ok_or("The standard profile for this camera is missing")?;
+    white_balance(&std, p.map(|c| c / p[1])).ok_or("This spot is too far from neutral, click a gray or white surface".into())
+}
+/// White balance entered by hand, as a correction without a color matrix of its own
+pub fn by_hand(model: &str, wb: (u32, i32)) -> Option<Correction> {
+    crate::core::by_hand(&*standard(model)?, model, wb)
+}
+/// Calibrates the gray patches against a neutral surface. `u`, `v`: position in the upright image, 0..1.
+pub fn calibrate(path: &Path, u: f64, v: f64, charts: &[Chart], serial: u32) -> Result<Chart, String> {
+    let b = load(path)?;
+    // calibrate exactly the selected chart, never silently a different one
+    let f = find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == serial).ok_or(NOT_FOUND)?;
+    let (x, y) = on_sensor(b.orient, u, v);
     let p = sample_spot(&b, (x * b.w as f64) as usize, (y * b.h as f64) as usize, 24); // about 50 px wide: averages out folds in the tape
     if p[1] < 0.05 || p.iter().any(|c| *c > 0.95) {
         return Err("The selected spot is too dark or overexposed".into());
@@ -704,6 +724,32 @@ pub fn install_profile(c: &Correction, name: &str, s: Steps) -> Result<Option<Pa
 fn signed(v: i32) -> String {
     if v == 0 { "0".into() } else { format!("{v:+}") }
 }
+/// Removes a property, written as an attribute or as an element.
+fn strip(s: &mut String, name: &str) -> Result<(), String> {
+    while let Some(i) = s.find(&format!("{name}=\"")) {
+        let v = i + name.len() + 2;
+        let e = v + s[v..].find('"').ok_or("The XMP file is damaged")? + 1;
+        s.replace_range(i..e, "");
+    }
+    while let Some(i) = s.find(&format!("<{name}>")) {
+        let end = format!("</{name}>");
+        let e = i + s[i..].find(&end).ok_or("The XMP file is damaged")? + end.len();
+        s.replace_range(i..e, "");
+    }
+    Ok(())
+}
+/// Writes the pick flag: 1 keeper, -1 goner, 0 none. Everything else stays.
+pub fn flag_xmp(old: Option<&str>, flag: i32) -> Result<String, String> {
+    let mut s = old.map_or_else(|| "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n  <rdf:Description rdf:about=\"\"/>\n </rdf:RDF>\n</x:xmpmeta>\n".to_string(), str::to_string);
+    strip(&mut s, "xmpDM:pick")?;
+    strip(&mut s, "xmpDM:good")?;
+    let i = s.find("<rdf:Description").ok_or("XMP without rdf:Description")? + "<rdf:Description".len();
+    let e = i + s[i..].find('>').ok_or("The XMP file is damaged")?;
+    let ns = if s[i..e].contains("xmlns:xmpDM=") { "" } else { "\n   xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"" };
+    let good = match flag { 0 => "", 1 => "\n   xmpDM:good=\"true\"", _ => "\n   xmpDM:good=\"false\"" };
+    s.insert_str(i, &format!("{ns}\n   xmpDM:pick=\"{flag}\"{good}"));
+    Ok(s)
+}
 pub fn xmp(old: Option<&str>, profile: &str, wb: (u32, i32), s: Steps, tone: Option<Tone>) -> Result<String, String> {
     let esc = profile.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let mut set = vec![("WhiteBalance", "Custom".to_string()), ("Temperature", wb.0.to_string()), ("Tint", if wb.1 == 0 { "0".into() } else { format!("{:+}", wb.1) }), ("CameraProfile", esc)];
@@ -742,16 +788,7 @@ pub fn xmp(old: Option<&str>, profile: &str, wb: (u32, i32), s: Steps, tone: Opt
     };
     let mut s = old.to_string();
     for k in set.iter().map(|x| x.0).chain(["CameraProfileDigest", "HasSettings"]).chain(drop) {
-        while let Some(i) = s.find(&format!("crs:{k}=\"")) {
-            let v = i + k.len() + 6;
-            let e = v + s[v..].find('"').ok_or("The XMP file is damaged")? + 1;
-            s.replace_range(i..e, "");
-        }
-        while let Some(i) = s.find(&format!("<crs:{k}>")) {
-            let end = format!("</crs:{k}>");
-            let e = i + s[i..].find(&end).ok_or("The XMP file is damaged")? + end.len();
-            s.replace_range(i..e, "");
-        }
+        strip(&mut s, &format!("crs:{k}"))?;
     }
     let i = s.find("<rdf:Description").ok_or("XMP without rdf:Description")? + "<rdf:Description".len();
     let e = i + s[i..].find('>').ok_or("The XMP file is damaged")?;
@@ -773,6 +810,8 @@ pub struct Item {
     /// Profile name, white balance and camera RGB of neutral
     pub profile: Option<(String, (u32, i32), V3)>,
     pub steps: Steps,
+    /// Keeper 1, goner -1, mark removed 0. None: never marked, nothing is written
+    pub flag: Option<i32>,
     /// Into the subfolder for chart photos
     pub aside: bool,
 }
@@ -837,13 +876,16 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
     // an XMP that already exists at the destination (later Lightroom edits) takes precedence
     let base = if dst_x.exists() { Some(dst_x.clone()) } else { src_x.clone() };
     let old = base.map(fs::read_to_string).transpose().map_err(err)?;
+    if (it.profile.is_some() || it.flag.is_some()) && dst_x.exists() && !dst.with_extension("xmp.bak").exists() {
+        fs::copy(&dst_x, dst.with_extension("xmp.bak")).map_err(err)?;
+    }
+    let marked = |x: String| it.flag.map_or(Ok(x.clone()), |f| flag_xmp(Some(&x), f));
     if let Some((p, wb, neutral)) = &it.profile {
         // needed even when switched off, to recognize our own earlier values
         let tone = if (it.steps.finish && it.steps.auto) || old.as_ref().is_some_and(|o| o.contains("crs:Exposure2012=")) { Some(auto_tone(&load(&dst)?, *neutral)) } else { None };
-        if dst_x.exists() && !dst.with_extension("xmp.bak").exists() {
-            fs::copy(&dst_x, dst.with_extension("xmp.bak")).map_err(err)?;
-        }
-        fs::write(&dst_x, xmp(old.as_deref(), p, *wb, it.steps, tone)?).map_err(err)?;
+        fs::write(&dst_x, marked(xmp(old.as_deref(), p, *wb, it.steps, tone)?)?).map_err(err)?;
+    } else if let Some(f) = it.flag {
+        fs::write(&dst_x, flag_xmp(old.as_deref(), f)?).map_err(err)?;
     } else if let (Some(o), false) = (&old, dst_x.exists()) {
         fs::write(&dst_x, o).map_err(err)?;
     }
@@ -871,7 +913,7 @@ mod tests {
         fs::write(&src, b"new").unwrap();
         fs::write(a.join("X.xmp"), "<rdf:Description rdf:about=\"\" xmlns:crs=\"u\" crs:Tint=\"+3\" xmp:Rating=\"4\"/>").unwrap();
         fs::write(b.join("X.NEF"), b"other").unwrap();
-        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() }, aside: false };
+        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() }, flag: Some(1), aside: false };
         let d = transfer(&it, Mode::Move, &b, false).unwrap();
         assert_eq!(d, b.join("X_2.NEF"));
         assert_eq!((fs::read(&d).unwrap(), fs::read(b.join("X.NEF")).unwrap()), (b"new".to_vec(), b"other".to_vec()));
@@ -880,7 +922,7 @@ mod tests {
         assert!(x.contains("Rating=\"4\"") && x.contains("crs:Tint=\"+10\"") && !x.contains("+3") && x.contains("P &amp; Q"), "{x}");
         assert_eq!(x, xmp(Some(&x), "P & Q", (5350, 10), it.steps, None).map(|y| { assert_eq!((y.matches("crs:Tint").count(), y.matches("LensProfileEnable").count()), (1, 1)); x.clone() }).unwrap());
         // source = destination must not delete anything
-        let it = Item { path: d.clone(), time: None, profile: None, steps: Steps::default(), aside: false };
+        let it = Item { path: d.clone(), time: None, profile: None, steps: Steps::default(), flag: None, aside: false };
         assert_eq!(transfer(&it, Mode::Move, &b, false).unwrap(), d);
         assert!(d.exists() && b.join("X_2.xmp").exists());
         // chart photos can go to a folder of their own
@@ -890,7 +932,7 @@ mod tests {
         fs::write(a.join("C.NEF"), b"chart").unwrap();
         let c = transfer(&Item { path: a.join("C.NEF"), ..it }, Mode::InPlace, Path::new(""), true).unwrap();
         assert!(c == a.join("Charts").join("C.NEF") && c.exists() && !a.join("C.NEF").exists());
-        let it = Item { path: c.clone(), time: None, profile: None, steps: Steps::default(), aside: true };
+        let it = Item { path: c.clone(), time: None, profile: None, steps: Steps::default(), flag: None, aside: true };
         assert_eq!(transfer(&it, Mode::InPlace, Path::new(""), true).unwrap(), c);
         assert!(c.exists());
     }
@@ -977,7 +1019,7 @@ mod tests {
                 });
             }
             let b = Half { w, h, px, orient: 1, model: "k".into() };
-            let f = find_passport(&b).expect("not found");
+            let f = find_factory(&b).expect("not found");
             let k = correction(&measure(&b, &f).unwrap(), &c, "k").unwrap();
             println!("rotation {turn}: dE {:.2} max {:.2} neutral {:.3?}", k.mean(), k.max(), k.neutral);
             assert!(k.mean() < 0.5 && k.max() < 1.5);
@@ -1014,6 +1056,28 @@ mod tests {
     }
 
     /// White point pulls up, black point down, gray stays gray, can be switched off, the user's own values stay.
+    #[test]
+    fn white_balance_by_hand_and_marks() {
+        // marks: added, changed, removed, other entries stay
+        let a = flag_xmp(None, 1).unwrap();
+        let b = flag_xmp(Some(&xmp(Some(&a), "p", (5000, 0), Steps::default(), None).unwrap()), -1).unwrap();
+        assert!(a.contains("xmpDM:pick=\"1\"") && b.contains("xmpDM:pick=\"-1\"") && b.contains("xmpDM:good=\"false\"") && b.contains("crs:Temperature=\"5000\""));
+        assert!(b.matches("xmpDM:pick").count() == 1 && b.matches("xmlns:xmpDM").count() == 1 && !flag_xmp(Some(&b), 0).unwrap().contains("good"));
+        for o in 1..=8 {
+            let (x, y) = on_sensor(o, 0.2, 0.3);
+            assert!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y));
+        }
+        let Some(a) = adobe_profile("NIKON Z5_2") else { return println!("skipped: no standard profile") };
+        let a = fs::read(a).unwrap();
+        for wb in [(2900, 12), (5200, 4), (7600, -8)] {
+            let c = crate::core::by_hand(&a, "k", wb).unwrap();
+            let w = mv(&c.matrix, c.neutral);
+            println!("{wb:?}: {:.4?} -> {w:.4?}", c.neutral);
+            assert!(w.iter().all(|v| (v / w[1] - 1.0).abs() < 1e-3));
+            let back = white_balance(&a, c.neutral).unwrap();
+            assert!(back.0.abs_diff(wb.0) <= 5 && (back.1 - wb.1).abs() <= 1);
+        }
+    }
     #[test]
     fn finish_stretches_and_is_removable() {
         // gradient from 4 to 40 % saturation, color cast like a real camera

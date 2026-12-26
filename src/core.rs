@@ -1,5 +1,5 @@
 //! Core: RAW -> camera RGB, find the chart, measure patches, compute matrix and camera profile.
-use crate::chart::{B, Chart, E, H, HB, M, PASSPORT, PATCH, passport, positions};
+use crate::chart::{B, Chart, E, H, HB, M, PATCH, factory, is_factory, positions};
 use crate::marker::MARKER;
 use rayon::prelude::*;
 
@@ -447,9 +447,9 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
     all
 }
 
-// ---------- 24-patch ColorChecker (Passport) ----------
-/// Finds plain areas of similar size, lays a 6x4 grid over them and checks the colors.
-pub fn find_passport(b: &Half) -> Option<Found> {
+// ---------- purchased charts with 24 patches: ColorChecker, SpyderCheckr ----------
+/// Finds plain areas of similar size, lays a 6x4 grid over them and checks the colors of all known charts.
+pub fn find_factory(b: &Half) -> Option<Found> {
     let k = (b.w.max(b.h) / 1300).max(1);
     let (w, h) = (b.w / k, b.h / k);
     if w < 40 || h < 40 {
@@ -505,13 +505,11 @@ pub fn find_passport(b: &Half) -> Option<Found> {
             blobs.push(([sx as f64 / n as f64, sy as f64 / n as f64], (n as f64).sqrt() + 2.0));
         }
     }
-    let refc = passport();
-    let labs: Vec<V3> = refc.patches.iter().map(|p| p.lab).collect();
-    let target: Vec<V3> = labs.iter().map(|l| lab_rgb(*l)).collect();
+    let known: Vec<(u32, Vec<V3>, Vec<V3>)> = factory().iter().map(|c| (c.serial, c.patches.iter().map(|p| p.lab).collect(), c.patches.iter().map(|p| lab_rgb(p.lab)).collect())).collect();
     let sub = |a: P2, b: P2| [a[0] - b[0], a[1] - b[1]];
     let len = |a: P2| a[0].hypot(a[1]);
     let mut used = vec![false; blobs.len()];
-    let mut best: Option<(f64, M3)> = None;
+    let mut best: Option<(f64, M3, u32)> = None;
     for s in 0..blobs.len() {
         if used[s] {
             continue;
@@ -582,10 +580,12 @@ pub fn find_passport(b: &Half) -> Option<Found> {
                             if cam.len() < 24 {
                                 continue;
                             }
-                            let Some(m) = fit(&cam, &target, &[true; 24], None) else { continue };
-                            let e = (0..24).map(|i| de2000(xyz_lab(mv(&RGB_XYZ, mv(&m, cam[i]))), labs[i])).sum::<f64>() / 24.0;
-                            if best.is_none_or(|b| e < b.0) {
-                                best = Some((e, hm));
+                            for (serial, labs, target) in &known {
+                                let Some(m) = fit(&cam, target, &[true; 24], None) else { continue };
+                                let e = (0..24).map(|i| de2000(xyz_lab(mv(&RGB_XYZ, mv(&m, cam[i]))), labs[i])).sum::<f64>() / 24.0;
+                                if best.is_none_or(|b| e < b.0) {
+                                    best = Some((e, hm, *serial));
+                                }
                             }
                         }
                     }
@@ -594,14 +594,14 @@ pub fn find_passport(b: &Half) -> Option<Found> {
         }
     }
     // random grids (color fans, tiles) score far worse
-    let (e, hm) = best?;
+    let (e, hm, serial) = best?;
     if e > 9.0 {
         return None;
     }
     let f = k as f64;
     let up = [[f, 0.0, (f - 1.0) / 2.0], [0.0, f, (f - 1.0) / 2.0], [0.0, 0.0, 1.0]];
     let hm = mm(&up, &hm);
-    Some(Found { serial: PASSPORT, hs: [hm, hm], markers: 0 })
+    Some(Found { serial, hs: [hm, hm], markers: 0 })
 }
 
 // ---------- measure ----------
@@ -661,7 +661,7 @@ pub fn samples(b: &Half, f: &Found) -> Result<(Vec<V3>, Vec<[V3; 2]>), String> {
     Ok((raw, bg))
 }
 pub fn measure(b: &Half, f: &Found) -> Result<Measured, String> {
-    if f.serial == PASSPORT {
+    if is_factory(f.serial) {
         // unit: patch pitch. There is no gray background, so illumination is not evened out
         let cam: Vec<V3> = (0..24).map(|i| sample(b, &f.hs[0], (i % 6) as f64, (i / 6) as f64, 0.22, 0.02)).collect::<Option<_>>().ok_or("The chart is cut off in the photo")?;
         return Ok(Measured { ok: cam.iter().map(|v| v.iter().all(|c| *c < 0.97)).collect(), raw: cam.clone(), map: vec![], cam, light: None, back: None, two_lights: 0.0 });
@@ -764,7 +764,7 @@ impl Correction {
 
 /// Rectifies the chart and applies the correction.
 pub fn sheet(b: &Half, f: &Found, c: &Correction) -> crate::scene::Img {
-    let pass = f.serial == PASSPORT;
+    let pass = is_factory(f.serial);
     let (w, h) = if pass { (870, 580) } else { (B / 2, H / 2) };
     let mut rgb = vec![0u8; w * h * 3];
     rgb.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
@@ -813,13 +813,13 @@ const BACK: f64 = 0.128;
 const VEIL_MIN: f64 = 0.01;
 /// Neutral point from the calibrated gray patches, with the spread in percent
 fn gray_point(cam: &[V3], ok: &[bool], chart: &Chart, target: &[V3]) -> Option<(V3, f64)> {
-    let back = if chart.serial == PASSPORT { fit(cam, target, ok, None).and_then(|m| inv(&m)) } else { None };
+    let back = if is_factory(chart.serial) { fit(cam, target, ok, None).and_then(|m| inv(&m)) } else { None };
     let g: Vec<[f64; 2]> = (0..cam.len())
         .filter(|&i| ok[i])
         .filter_map(|i| {
             let mut e = *chart.gray.get(&chart.patches[i].id)?;
             if let Some(b) = &back {
-                // Passport: residual color of the gray patch the way this camera sees it
+                // purchased chart: residual color of the gray patch the way this camera sees it
                 let (g, w) = (mv(b, target[i]), mv(b, [1.0; 3]));
                 e = [g[0] / g[1] / (w[0] / w[1]), g[2] / g[1] / (w[2] / w[1])];
             }
@@ -835,7 +835,7 @@ fn gray_point(cam: &[V3], ok: &[bool], chart: &Chart, target: &[V3]) -> Option<(
     Some(([a[0], 1.0, a[1]], spread))
 }
 /// Camera RGB of reflected light per unit of reflection, for each half. Own chart: the light color is that of the gray
-/// background. Passport: that of the gray patches, scaled by its white patch.
+/// background. Purchased chart: that of the gray patches, scaled by its white patch.
 fn haze_unit(m: &Measured, ok: &[bool], chart: &Chart, target: &[V3]) -> Option<[V3; 2]> {
     if let Some(b) = m.back {
         return Some(b.map(|c| c.map(|v| v / BACK)));
@@ -1045,6 +1045,16 @@ fn camera_matrix(c: &craft_raw::ColorData, t: f64) -> Option<M3> {
 pub fn neutral_at(c: &craft_raw::ColorData, temp: f64, tint: f64) -> Option<V3> {
     let n = mv(&camera_matrix(c, temp)?, white_xyz(temp, tint));
     Some(n.map(|v| v / n[1]))
+}
+/// White balance entered by hand: the colors of the standard profile, neutral at this temperature and tint.
+pub fn by_hand(standard: &[u8], camera: &str, wb: (u32, i32)) -> Option<Correction> {
+    let c = craft_raw::dcp::parse_dcp(standard).ok()?.color;
+    let (t, tint) = (f64::from(wb.0), f64::from(wb.1));
+    let neutral = neutral_at(&c, t, tint)?;
+    // camera -> XYZ, white of this light moved to D50
+    let w = white_xyz(t, tint);
+    let to = mm(&diag(std::array::from_fn(|i| D50[i] / w[i])), &inv(&camera_matrix(&c, t)?)?);
+    Some(Correction { camera: camera.into(), matrix: mm(&inv(&RGB_XYZ)?, &to), neutral, wb: Some(wb), ..Default::default() })
 }
 /// Temperature and tint at which `neutral` becomes neutral with the matrices of the standard profile.
 pub fn white_balance(standard: &[u8], neutral: V3) -> Option<(u32, i32)> {
