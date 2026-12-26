@@ -398,6 +398,8 @@ fn recolor(im: &mut image::RgbImage, t: &M3) {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Tone {
     pub ev: f64,
+    /// Exposure without the limit for strong colors
+    pub free: f64,
     pub lights: i32,
     pub blacks: i32,
 }
@@ -422,13 +424,40 @@ fn percentile(mut v: Vec<f32>, p: f64) -> f64 {
 /// White first, then black: raise the exposure until the brightest 5 % are bright, then put the darkest 1 % on black.
 /// Computed from the RAW and measured on luminance, not on the strongest channel: in lamp light, a cool window would
 /// otherwise limit the exposure. The highlights slider catches what goes beyond. Photos are never made darker.
-pub fn auto_tone(h: &Half, neutral: V3) -> Tone {
+/// Strong colors reach full saturation in one channel long before they are bright: they limit the exposure.
+pub fn auto_tone(h: &Half, neutral: V3, matrix: &M3) -> Tone {
     let n = neutral.map(|v| v as f32);
     let px: Vec<[f32; 3]> = h.px.iter().step_by(23).map(|p| [0, 1, 2].map(|i| (p[i] / n[i]).clamp(0.0, 1.0))).collect();
     let y: Vec<f32> = px.iter().map(|p| 0.25 * p[0] + 0.65 * p[1] + 0.1 * p[2]).collect();
-    let ev = ((WHITE_GOAL / percentile(y.clone(), 0.95).max(1e-4)).log2().clamp(0.0, MAX_EV) * 20.0).round() / 20.0;
+    let step = |ev: f64| (ev.clamp(0.0, MAX_EV) * 20.0).round() / 20.0;
+    let free = step((WHITE_GOAL / percentile(y.clone(), 0.95).max(1e-4)).log2());
+    let ev = free.min(step(color_limit(h, neutral, matrix)));
     let top = percentile(px.iter().map(|p| p[0].max(p[1]).max(p[2])).collect(), 0.995) * ev.exp2();
-    Tone { ev, lights: -((40.0 * top.max(1.0).log2()).round() as i32).clamp(0, 60), blacks: blacks_for(encode(base_curve(percentile(y, 0.01) * ev.exp2()))) }
+    Tone { ev, free, lights: -((40.0 * top.max(1.0).log2()).round() as i32).clamp(0, 60), blacks: blacks_for(encode(base_curve(percentile(y, 0.01) * ev.exp2()))) }
+}
+/// Share of the photo whose strong colors may lose saturation, for lamps and their glow
+const COLOR_SHARE: f64 = 0.02;
+/// Highest linear level for the strongest channel of these colors. The rest is headroom for the contrast curve and
+/// the color profile, chosen on real photos: roofs and painted walls keep their color.
+const COLOR_TOP: f64 = 0.9;
+/// Exposure in stops at which strong colors on more than `COLOR_SHARE` of the photo would exceed their strongest channel
+fn color_limit(h: &Half, neutral: V3, matrix: &M3) -> f64 {
+    let g = mv(matrix, neutral)[1];
+    let all = h.px.iter().step_by(23);
+    let k = (all.len() as f64 * COLOR_SHARE) as usize;
+    let mut stops: Vec<f64> = all
+        .filter(|p| (0..3).all(|i| f64::from(p[i]) < 0.98 * neutral[i].min(1.0)))
+        .filter_map(|p| {
+            let c = mv(matrix, p.map(f64::from)).map(|v| v / g);
+            let (y, top) = (luma(c), c[0].max(c[1]).max(c[2]));
+            // whites and pale colors are left to the highlights slider
+            (y > 1e-3 && top > 1.25 * y).then(|| (base_curve_inverse(COLOR_TOP * y / top) / y).log2())
+        })
+        .collect();
+    if stops.len() <= k {
+        return MAX_EV;
+    }
+    *stops.select_nth_unstable_by(k, f64::total_cmp).1
 }
 /// Base curve of raw development at exposure 0, measured on rendered previews and camera images of the Z5 II.
 /// Extrapolated above 0.25.
@@ -539,7 +568,7 @@ pub fn preview(path: &Path, c: Option<&Correction>, matrix: bool) -> Result<(Opt
     let t = if matrix { t } else { diag(mv(&inv(&t).ok_or("No color preview possible")?, [1.0; 3]).map(|v| 1.0 / v.max(0.05))) };
     let mut n = j.clone();
     recolor(&mut n, &t);
-    Ok((Some(show(j)), Some(show(n)), Some(auto_tone(&half, c.neutral))))
+    Ok((Some(show(j)), Some(show(n)), Some(auto_tone(&half, c.neutral, &c.matrix))))
 }
 
 /// Chart photos taken directly after one another within this many seconds share a scene.
@@ -807,8 +836,8 @@ pub enum Mode {
 pub struct Item {
     pub path: PathBuf,
     pub time: Option<i64>,
-    /// Profile name, white balance and camera RGB of neutral
-    pub profile: Option<(String, (u32, i32), V3)>,
+    /// Profile name, white balance, camera RGB of neutral and camera RGB -> linear sRGB
+    pub profile: Option<(String, (u32, i32), V3, M3)>,
     pub steps: Steps,
     /// Keeper 1, goner -1, mark removed 0. None: never marked, nothing is written
     pub flag: Option<i32>,
@@ -880,9 +909,9 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
         fs::copy(&dst_x, dst.with_extension("xmp.bak")).map_err(err)?;
     }
     let marked = |x: String| it.flag.map_or(Ok(x.clone()), |f| flag_xmp(Some(&x), f));
-    if let Some((p, wb, neutral)) = &it.profile {
+    if let Some((p, wb, neutral, matrix)) = &it.profile {
         // needed even when switched off, to recognize our own earlier values
-        let tone = if (it.steps.finish && it.steps.auto) || old.as_ref().is_some_and(|o| o.contains("crs:Exposure2012=")) { Some(auto_tone(&load(&dst)?, *neutral)) } else { None };
+        let tone = if (it.steps.finish && it.steps.auto) || old.as_ref().is_some_and(|o| o.contains("crs:Exposure2012=")) { Some(auto_tone(&load(&dst)?, *neutral, matrix)) } else { None };
         fs::write(&dst_x, marked(xmp(old.as_deref(), p, *wb, it.steps, tone)?)?).map_err(err)?;
     } else if let Some(f) = it.flag {
         fs::write(&dst_x, flag_xmp(old.as_deref(), f)?).map_err(err)?;
@@ -913,7 +942,7 @@ mod tests {
         fs::write(&src, b"new").unwrap();
         fs::write(a.join("X.xmp"), "<rdf:Description rdf:about=\"\" xmlns:crs=\"u\" crs:Tint=\"+3\" xmp:Rating=\"4\"/>").unwrap();
         fs::write(b.join("X.NEF"), b"other").unwrap();
-        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() }, flag: Some(1), aside: false };
+        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6], diag([2.0, 1.0, 1.7]))), steps: Steps { lens: true, auto: false, ..Default::default() }, flag: Some(1), aside: false };
         let d = transfer(&it, Mode::Move, &b, false).unwrap();
         assert_eq!(d, b.join("X_2.NEF"));
         assert_eq!((fs::read(&d).unwrap(), fs::read(b.join("X.NEF")).unwrap()), (b"new".to_vec(), b"other".to_vec()));
@@ -1083,6 +1112,7 @@ mod tests {
         // gradient from 4 to 40 % saturation, color cast like a real camera
         let n = [0.5, 1.0, 0.7];
         let half = |lo: f64, hi: f64| Half { w: 300, h: 200, px: (0..60000).map(|i| n.map(|c| (c * (lo + (hi - lo) * (i % 300) as f64 / 299.0)) as f32)).collect(), orient: 1, model: String::new() };
+        let auto_tone = |h: &Half, n: V3| super::auto_tone(h, n, &diag(n.map(|v| 1.0 / v)));
         let t = auto_tone(&half(0.04, 0.4), n);
         println!("{t:?}, dark {:?}, full {:?}", auto_tone(&half(0.0, 0.02), n), auto_tone(&half(0.0, 1.0), n));
         assert!(t.ev <= 0.05 && t.blacks < -30);
@@ -1094,6 +1124,10 @@ mod tests {
         let w = auto_tone(&win, n);
         println!("window {w:?}");
         assert!(w.ev > 0.9 && w.lights < -10);
+        // a red roof limits the exposure, a small red lamp does not
+        let red = |every: usize| { let mut r = half(0.0, 0.2); r.px.iter_mut().step_by(every).for_each(|p| *p = [0.15, 0.09, 0.06]); auto_tone(&r, n) };
+        println!("roof {:?}, lamp {:?}", red(5), red(100));
+        assert!(red(5).ev < red(5).free - 0.3 && red(100).ev == red(100).free);
         let full = auto_tone(&half(0.0, 1.0), n);
         assert!(auto_tone(&half(0.0, 0.02), n).ev == MAX_EV && full.ev == 0.0);
         assert!((0..50).all(|i| (base_curve_inverse(base_curve(f64::from(i) / 50.0)) - f64::from(i) / 50.0).abs() < 1e-5));

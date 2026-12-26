@@ -183,7 +183,7 @@ Farbtreu also compares the camera's own light value and auto white balance with 
 
 ## 10. Finishing (optional)
 
-Finishing is taste, not correction, and can be switched off. The exposure is raised until the 95th luminance percentile reaches a fixed level, by at most 2.5 stops and never downwards. Highlights and blacks follow from the 99.5th and 1st percentile. Everything is written as ordinary slider values.
+Finishing is taste, not correction, and can be switched off. The exposure is raised until the 95th luminance percentile reaches a fixed level, by at most 2.5 stops and never downwards. It stops earlier when strong colors on more than 2 % of the photo would push their strongest channel above 90 %, because a red roof would otherwise turn pale long before it is bright. Lamps and their glow stay below that share. Highlights and blacks follow from the 99.5th and 1st percentile. Everything is written as ordinary slider values.
 
 ## 11. Marks
 

@@ -1,6 +1,6 @@
 [package]
 name = "farbtreu"
-version = "1.3.1"
+version = "1.3.2"
 edition = "2024"
 description = "Color correction for RAW photos with a test chart you print yourself"
 license = "MIT"

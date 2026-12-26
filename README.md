@@ -6,7 +6,7 @@
 
 ![The same photo before and after the correction](docs/images/before-after.jpg)
 
-*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone. Only the exposure was lowered by hand, by 0.8 stops, to keep the mood of the dusk.*
+*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone. Only the exposure was lowered by hand, by 0.3 stops, to keep the mood of the dusk.*
 
 ## Why this exists
 
@@ -29,7 +29,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ## Install
 
-**Windows 10/11 (64-bit):** run `Farbtreu-1.3.1.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** run `Farbtreu-1.3.2.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 

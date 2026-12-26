@@ -52,7 +52,7 @@ pub const GUIDE: [(&str, &[&str]); 11] = [
         "Linear tone curve | Without the usual contrast curve, therefore flatter and darker. For reproductions, otherwise off.",
         "Lens correction | Distortion and vignetting, applied by your raw editor.",
         "Remove color fringes | Green and purple edges, applied by your raw editor.",
-        "Finishing | A matter of taste, can be switched off. White and black point: per photo, the exposure is raised until the brightest 5 % are bright. The Highlights slider catches windows and lamps. Then the darkest 1 % go to black. Plus contrast and sharpness. Everything is set on the sliders of the same name in your raw editor. For series with equal brightness or deliberately dark images, uncheck “White and black point”.",
+        "Finishing | A matter of taste, can be switched off. White and black point: per photo, the exposure is raised until the brightest 5 % are bright. It stops earlier if strong colors on more than 2 % of the photo, such as a red roof, would turn pale. The Highlights slider catches windows and lamps. Then the darkest 1 % go to black. Plus contrast and sharpness. Everything is set on the sliders of the same name in your raw editor. For series with equal brightness or deliberately dark images, uncheck “White and black point”.",
     ]),
     ("Transferring and importing", &[
         "Copy | Originals stay, copies with the correction go to the destination folder.",

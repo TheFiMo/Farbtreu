@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 (2026-12-26)
+
+- White and black point: the exposure is raised less when larger areas of strong color, such as a red roof, would turn pale
+
 ## 1.3.1 (2026-12-26)
 
 - Marks use the keys common in raw editors: P keeper, X goner, U unmark. A divider is now placed with D

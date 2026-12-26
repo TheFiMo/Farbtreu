@@ -1181,7 +1181,7 @@ impl App {
     fn start_transfer(&mut self) {
         let idx: Vec<usize> = (0..self.paths.len()).filter(|&i| (!self.only_sel || self.sel.contains(&i)) && !self.left_out(i)).collect();
         // one camera profile per chart photo in use
-        let mut names: HashMap<PathBuf, (String, (u32, i32), core::V3)> = HashMap::new();
+        let mut names: HashMap<PathBuf, (String, (u32, i32), core::V3, core::M3)> = HashMap::new();
         let s = self.set.steps;
         let on = |b: bool| if b { "on" } else { "off" };
         let mut log = vec![
@@ -1202,7 +1202,7 @@ impl App {
                     return;
                 }
             }
-            names.insert(shot, (n, wb(c), c.neutral));
+            names.insert(shot, (n, wb(c), c.neutral, c.matrix));
         }
         let stay = self.stay();
         let drop = self.to_delete();
@@ -1212,7 +1212,7 @@ impl App {
             .map(|&i| Item { path: self.paths[i].clone(), time: self.photos[i].as_ref().and_then(|p| p.time), profile: self.link[i].as_ref().and_then(|s| names.get(self.chart_of(s))).cloned().or_else(|| {
                 // by hand: the standard profile and only the white balance
                 let c = scene::by_hand(&self.photos[i].as_ref()?.model, self.hand(i)?)?;
-                Some(("Adobe Standard".into(), wb(&c), c.neutral))
+                Some(("Adobe Standard".into(), wb(&c), c.neutral, c.matrix))
             }), flag: self.flag(i), steps: s, aside: self.chart_photos() == ChartPhotos::Folder && self.charted.contains(&self.paths[i]) })
             .collect();
         self.job = Job { total: items.len(), running: true, ..Default::default() };
@@ -2311,7 +2311,7 @@ impl App {
         if s.finish {
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
-                ui.checkbox(&mut s.auto, "White and black point").on_hover_text("Per photo: raises the exposure until the brightest 5 % are bright. The Highlights slider catches what would clip. Then the darkest 1 % go to black. At most 2.5 stops, photos are never made darker.");
+                ui.checkbox(&mut s.auto, "White and black point").on_hover_text("Per photo: raises the exposure until the brightest 5 % are bright, less if larger areas of strong color would turn pale. The Highlights slider catches what would clip. Then the darkest 1 % go to black. At most 2.5 stops, photos are never made darker.");
             });
             if let (true, Some(t)) = (s.auto, self.tone) {
                 ui.horizontal(|ui| {
