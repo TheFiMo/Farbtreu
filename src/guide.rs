@@ -2,7 +2,7 @@
 pub const GUIDE: [(&str, &[&str]); 10] = [
     ("Quick start", &[
         "Farbtreu uses a test chart to measure how light and camera distort colors, and stores the matching correction next to every RAW photo. The RAW file itself is never changed.",
-        "1. In every new light, take one photo of the chart, shortly before or after your subject.",
+        "1. In every new light, take one photo of the chart, shortly before or after your subject. In steady light, one every 10 minutes is enough.",
         "2. Insert the memory card. Farbtreu shows its RAW photos, including subfolders, by itself. Open other folders under “Photos”. Every photo automatically gets the nearest chart photo.",
         "3. Step “1 Assign”: check in the timeline that every photo is in the right scene.",
         "4. Step “2 Correction”: compare the result with the slider, look at the color fit. A ΔE below 1.5 is very good.",
@@ -61,7 +61,7 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "1. Restart it so that it knows the camera profile.",
         "2. In the import dialog, set the develop settings to “None”. Otherwise a preset overwrites all values from Farbtreu.",
         "3. Import. White balance, profile and corrections are set on the sliders, also apply to a direct export and can still be changed.",
-        "Chart photos | When copying or moving, choose whether they stay with the others, go to the subfolder “Charts” or are left out. Farbtreu never deletes them. Keep them: only with them can the correction be calculated again later.",
+        "Chart photos | Choose whether they stay with the others, go to the subfolder “Charts”, are left out or are deleted afterwards. Finished photos keep their correction either way. Only with the chart photos can it be calculated again later. Farbtreu asks before deleting and keeps charts that are still needed by photos outside the selection.",
         "RAW and XMP files must have the same name and be in the same folder.",
     ]),
     ("White balance with the eyedropper", &[

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-26)
+
+- The choice for chart photos is now also available for “In place”
+- Chart photos can be deleted after the transfer, on request and after a confirmation
+
 ## 1.1.0 (2026-12-26)
 
 After the first real walk with the chart.

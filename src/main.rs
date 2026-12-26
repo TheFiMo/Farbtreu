@@ -106,6 +106,17 @@ enum ChartPhotos {
     With,
     Folder,
     Leave,
+    Delete,
+}
+impl ChartPhotos {
+    /// Choices that make sense for a kind of transfer
+    fn choices(mode: Mode) -> &'static [ChartPhotos] {
+        match mode {
+            Mode::Copy => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave],
+            Mode::Move => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave, ChartPhotos::Delete],
+            Mode::InPlace => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Delete],
+        }
+    }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -152,7 +163,8 @@ enum Msg {
     Solved(u64, PathBuf, Result<Correction, String>),
     Preview(u64, Result<(Option<Img>, Option<Img>, Option<scene::Tone>), String>),
     Moved(Result<(PathBuf, bool), String>),
-    MoveEnd,
+    /// Number of deleted chart photos
+    MoveEnd(usize),
     Printers(Vec<String>),
     Rendered(u64, Result<Box<Rendered>, String>),
     Printed(Result<String, String>),
@@ -217,6 +229,10 @@ struct Job {
     corrected: usize,
     errors: Vec<String>,
     running: bool,
+    /// Where the photos are now
+    paths: Vec<PathBuf>,
+    /// Chart photos deleted at the end
+    deleted: usize,
 }
 
 /// Assignments changed by hand: photo -> chart photo or none, identified by name and capture time
@@ -776,20 +792,32 @@ impl App {
                 Msg::Moved(r) => {
                     self.job.done += 1;
                     match r {
-                        Ok((_, c)) => self.job.corrected += usize::from(c),
+                        Ok((p, c)) => {
+                            self.job.corrected += usize::from(c);
+                            self.job.paths.push(p);
+                        }
                         Err(e) => self.job.errors.push(e),
                     }
                 }
-                Msg::MoveEnd => {
+                Msg::MoveEnd(deleted) => {
                     self.job.running = false;
+                    self.job.deleted = deleted;
                     self.start_sync();
                     let j = &self.job;
                     self.status = format!("{} of {} photos transferred, {} with correction, {} errors. Restart your raw editor before importing.", j.done - j.errors.len(), j.total, j.corrected, j.errors.len());
-                    if self.set.mode == Mode::Move {
+                    if deleted > 0 {
+                        self.status = format!("{deleted} chart photos deleted. {}", self.status);
+                    }
+                    if self.set.mode == Mode::Move || (self.set.mode == Mode::InPlace && self.paths.iter().any(|p| !p.exists())) {
                         // moved files are no longer at the source
-                        let left: Vec<PathBuf> = self.paths.iter().filter(|p| p.exists()).cloned().collect();
+                        let mut left: Vec<PathBuf> = self.paths.iter().filter(|p| p.exists()).cloned().collect();
+                        let dir = self.folder.clone().filter(|_| self.set.mode == Mode::InPlace);
+                        if self.set.mode == Mode::InPlace {
+                            left.extend(self.job.paths.iter().filter(|p| !self.paths.contains(p)).cloned());
+                        }
                         let s = std::mem::take(&mut self.status);
                         self.open(left);
+                        self.folder = dir;
                         self.status = s;
                     }
                 }
@@ -1038,10 +1066,11 @@ impl App {
             names.insert(shot, (n, wb(c), c.neutral));
         }
         let stay = self.stay();
+        let drop = self.to_delete();
         let items: Vec<Item> = idx
             .iter()
-            .filter(|&&i| !stay || !self.charted.contains(&self.paths[i]))
-            .map(|&i| Item { path: self.paths[i].clone(), time: self.photos[i].as_ref().and_then(|p| p.time), profile: self.link[i].as_ref().and_then(|s| names.get(self.chart_of(s))).cloned(), steps: s, aside: self.set.chart_photos == ChartPhotos::Folder && self.charted.contains(&self.paths[i]) })
+            .filter(|&&i| !(stay && self.charted.contains(&self.paths[i]) || drop.contains(&self.paths[i])))
+            .map(|&i| Item { path: self.paths[i].clone(), time: self.photos[i].as_ref().and_then(|p| p.time), profile: self.link[i].as_ref().and_then(|s| names.get(self.chart_of(s))).cloned(), steps: s, aside: self.chart_photos() == ChartPhotos::Folder && self.charted.contains(&self.paths[i]) })
             .collect();
         self.job = Job { total: items.len(), running: true, ..Default::default() };
         self.save_settings();
@@ -1062,16 +1091,55 @@ impl App {
                     log.extend(lines);
                 });
             }
+            // only once every photo has its correction
+            let mut deleted = 0;
+            if log.iter().any(|l| l.starts_with("  ERROR")) {
+                if !drop.is_empty() {
+                    log.push("  Chart photos kept because of errors".into());
+                }
+            } else {
+                for p in drop {
+                    match std::fs::remove_file(&p) {
+                        Ok(()) => {
+                            deleted += 1;
+                            log.push(format!("  Chart photo deleted: {}", p.display()));
+                            for x in ["xmp", "XMP", "xmp.bak"] {
+                                let _ = std::fs::remove_file(p.with_extension(x));
+                            }
+                        }
+                        Err(e) => log.push(format!("  Chart photo not deleted: {}: {e}", p.display())),
+                    }
+                }
+            }
             if let Err(e) = write_log(&log) {
                 let _ = tx.send(Msg::Moved(Err(format!("Log not written: {e}"))));
             }
-            let _ = tx.send(Msg::MoveEnd);
+            let _ = tx.send(Msg::MoveEnd(deleted));
         });
     }
 
     /// Chart photos are left out of the transfer
     fn stay(&self) -> bool {
-        self.set.mode != Mode::InPlace && self.set.chart_photos == ChartPhotos::Leave
+        self.chart_photos() == ChartPhotos::Leave
+    }
+    /// The setting, if it exists for this kind of transfer
+    fn chart_photos(&self) -> ChartPhotos {
+        let c = self.set.chart_photos;
+        if ChartPhotos::choices(self.set.mode).contains(&c) { c } else { ChartPhotos::With }
+    }
+    /// Chart photos that are deleted after the transfer: evaluated, not used for a calibration, and only if all photos
+    /// of their scene are corrected in the same run.
+    fn to_delete(&self) -> Vec<PathBuf> {
+        if self.chart_photos() != ChartPhotos::Delete {
+            return vec![];
+        }
+        let inside = |i: usize| !self.only_sel || self.sel.contains(&i);
+        let open: HashSet<&PathBuf> = (0..self.paths.len()).filter(|&i| !inside(i)).filter_map(|i| self.link[i].as_ref()).collect();
+        (0..self.paths.len())
+            .filter(|&i| inside(i) && self.charted.contains(&self.paths[i]) && self.corr(i).is_some())
+            .filter(|&i| self.link[i].as_ref().is_some_and(|l| !open.contains(l)) && !self.set.shots.values().any(|s| *s == self.paths[i]))
+            .map(|i| self.paths[i].clone())
+            .collect()
     }
 
     // ---------- user interface ----------
@@ -2189,25 +2257,28 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(&t).size(12.0).color(DIM)).truncate()).on_hover_text(&t);
             });
             ui.checkbox(&mut self.set.by_day, "Sort by year and day");
-            ui.horizontal(|ui| {
-                note(ui, "Chart photos");
-                let c = &mut self.set.chart_photos;
-                let old = *c;
-                let name = |c: ChartPhotos| match c { ChartPhotos::With => "with the others", ChartPhotos::Folder => "in subfolder “Charts”", ChartPhotos::Leave => "leave out" };
-                egui::ComboBox::from_id_salt("chart photos").selected_text(name(*c)).show_ui(ui, |ui| {
-                    for v in [ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave] {
-                        ui.selectable_value(c, v, name(v));
-                    }
-                }).response.on_hover_text("Keep your chart photos: with them, the correction can be calculated again later, for example after a new calibration. “Leave out” leaves them where they are, nothing is deleted.");
-                if *c != old {
-                    self.save_settings();
-                }
-            });
         }
+        ui.horizontal(|ui| {
+            note(ui, "Chart photos");
+            let mut c = self.chart_photos();
+            let old = c;
+            let name = |c: ChartPhotos| match c { ChartPhotos::With => "keep with the others", ChartPhotos::Folder => "to subfolder “Charts”", ChartPhotos::Leave => "leave out", ChartPhotos::Delete => "delete afterwards" };
+            egui::ComboBox::from_id_salt("chart photos").selected_text(name(c)).show_ui(ui, |ui| {
+                for &v in ChartPhotos::choices(self.set.mode) {
+                    ui.selectable_value(&mut c, v, name(v));
+                }
+            }).response.on_hover_text("Finished photos keep their correction in any case. Only with the chart photos can it be calculated again later, for example after a new calibration.");
+            if c != old {
+                self.set.chart_photos = c;
+                self.confirm_move = false;
+                self.save_settings();
+            }
+        });
         ui.checkbox(&mut self.only_sel, format!("Selected photos only ({})", self.sel.len()));
         let stay = self.stay();
         let who: Vec<usize> = (0..self.paths.len()).filter(|i| (!self.only_sel || self.sel.contains(i)) && !(stay && self.charted.contains(&self.paths[*i]))).collect();
-        let (n, with) = (who.len(), who.iter().filter(|&&i| self.corr(i).is_some()).count());
+        let gone = self.to_delete().len();
+        let (n, with) = (who.len() - gone, who.iter().filter(|&&i| self.corr(i).is_some()).count() - gone);
         note(ui, format!("{n} photos, {with} with correction"));
         let busy = self.busy();
         // for test runs only: starts as soon as everything has been read
@@ -2215,10 +2286,16 @@ impl App {
             self.start_transfer();
         }
         let ready = n > 0 && busy == 0 && !self.job.running && (self.set.mode == Mode::InPlace || self.set.target.is_some());
-        if self.confirm_move && self.set.mode == Mode::Move {
-            ui.colored_label(WARN, format!("Delete {n} originals after verified copies?"));
+        let ask = self.set.mode == Mode::Move || gone > 0;
+        if self.confirm_move && ask {
+            if self.set.mode == Mode::Move {
+                ui.colored_label(WARN, format!("Delete {n} originals after verified copies?"));
+            }
+            if gone > 0 {
+                ui.colored_label(WARN, format!("Permanently delete {gone} chart photos? These photos can then no longer be recalculated."));
+            }
             ui.horizontal(|ui| {
-                if ui.add_enabled(ready, egui::Button::new("Yes, move")).clicked() {
+                if ui.add_enabled(ready, egui::Button::new(if self.set.mode == Mode::Move { "Yes, move" } else { "Yes, delete charts" })).clicked() {
                     self.confirm_move = false;
                     self.start_transfer();
                 }
@@ -2227,7 +2304,7 @@ impl App {
                 }
             });
         } else if primary(ui, ready, match self.set.mode { Mode::Copy => "Copy photos", Mode::Move => "Move photos", Mode::InPlace => "Store correction" }) {
-            if self.set.mode == Mode::Move {
+            if ask {
                 self.confirm_move = true;
             } else {
                 self.start_transfer();
@@ -3207,7 +3284,7 @@ impl App {
             // FARBTREU_PHASE=2 shows the "Correction" step
             self.correct = std::env::var_os("FARBTREU_PHASE").is_some();
         }
-        if n > 60 && !self.loading && !self.shop_busy && !self.shot_sent && self.busy() == 0 && self.script.is_empty() {
+        if n > 60 && !self.loading && !self.job.running && !self.shop_busy && !self.shot_sent && self.busy() == 0 && self.script.is_empty() {
             self.shot_sent = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
         }

@@ -772,6 +772,10 @@ fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
 /// original only once copy and XMP have been verified at the destination.
 pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<PathBuf, String> {
     let err = |e: std::io::Error| format!("{}: {e}", it.path.display());
+    // without a destination, chart photos move to a subfolder next to the others
+    let parent = it.path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let here = mode == Mode::InPlace && it.aside && parent.file_name().is_none_or(|n| n != "Charts");
+    let (mode, target, by_day) = if here { (Mode::Move, parent.as_path(), false) } else { (mode, target, by_day) };
     let src_x = ["xmp", "XMP"].map(|e| it.path.with_extension(e)).into_iter().find(|p| p.exists());
     let mut dst = it.path.clone();
     let mut fresh = false;
@@ -871,6 +875,13 @@ mod tests {
         // chart photos can go to a folder of their own
         let it = Item { aside: true, ..it };
         assert_eq!(transfer(&it, Mode::Copy, &b, false).unwrap(), b.join("Charts").join("X_2.NEF"));
+        // also in place, but only once
+        fs::write(a.join("C.NEF"), b"chart").unwrap();
+        let c = transfer(&Item { path: a.join("C.NEF"), ..it }, Mode::InPlace, Path::new(""), true).unwrap();
+        assert!(c == a.join("Charts").join("C.NEF") && c.exists() && !a.join("C.NEF").exists());
+        let it = Item { path: c.clone(), time: None, profile: None, steps: Steps::default(), aside: true };
+        assert_eq!(transfer(&it, Mode::InPlace, Path::new(""), true).unwrap(), c);
+        assert!(c.exists());
     }
     #[test]
     fn scenes_follow_the_nearest_chart() {
