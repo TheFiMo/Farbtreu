@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-26)
+
+- Charts can be deleted, their number becomes free again. The files stay in the folder `deleted` of the library. The deletion also applies to the backup folder and to other computers that use it, once they run this version
+- 125 instead of 31 different charts. Existing prints stay valid
+
 ## 1.5.0 (2026-12-26)
 
 - Charts from a photo lab: the PNG is saved in Adobe RGB with embedded profile, the ICC profile of the lab predicts the printed colors. CMYK profiles are supported

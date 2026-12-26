@@ -15,7 +15,7 @@ pub const M: usize = 96;
 pub const E: usize = 47;
 const Q: usize = 16;
 pub const PATCH: usize = 166;
-pub const MAX_SERIAL: u32 = 31;
+pub const MAX_SERIAL: u32 = 125;
 
 /// Name and target Lab, in patch order A1..D6.
 const COLORS: [(&str, V3); 24] = [
@@ -220,7 +220,14 @@ impl Chart {
     pub fn save(&self) -> Result<(), String> {
         let p = Self::path(self.serial);
         std::fs::create_dir_all(home().join("charts")).map_err(|e| e.to_string())?;
-        std::fs::write(p, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        std::fs::write(&p, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        // always newer than the last deletion of this number
+        let pre = format!("{} ", label(self.serial));
+        let last = entries(&deleted()).filter(|f| f.extension().is_some_and(|e| e == "json") && f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&pre))).filter_map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).max();
+        if let Some(t) = last.filter(|t| *t >= std::time::SystemTime::now()) {
+            std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(t + std::time::Duration::from_secs(1))).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
     /// Keeps the stored version as .json.bak before a new calibration replaces it
     pub fn keep_old(&self) {
@@ -263,6 +270,83 @@ const SHARED: &str = "Farbtreu Charts";
 const PHOTOS: &str = "Calibration photos";
 const PROFILES: &str = "Camera profiles";
 const STATE: &str = "Settings";
+const DELETED: &str = "Deleted charts";
+/// Deleted charts of this library. Each file `FT-0004 <time>.json` also tells the backup and other computers
+/// that everything with this number that is older than the file is gone.
+fn deleted() -> PathBuf {
+    home().join("deleted")
+}
+/// Moves chart file, its predecessor and calibration photo with number `n` from a library or backup to `to`, if they are older than `t`.
+fn bury(n: u32, charts: &Path, photos: &Path, to: &Path, t: std::time::SystemTime, stamp: &str) -> std::io::Result<bool> {
+    let p = charts.join(format!("{}.json", label(n)));
+    if !p.exists() || std::fs::metadata(&p)?.modified()? > t {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(to)?;
+    let free = |name: String| (0..).map(|i| to.join(if i == 0 { name.clone() } else { format!("{i} {name}") })).find(|q| !q.exists()).unwrap_or_default();
+    // photos first: if one is in use, the chart stays and the next attempt continues
+    let pre = format!("{} ", label(n));
+    for f in entries(photos).filter(|f| f.file_name().is_some_and(|x| x.to_string_lossy().starts_with(&pre))) {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().replacen(&pre, &format!("{pre}{stamp} "), 1);
+        std::fs::rename(&f, free(name))?;
+    }
+    let bak = p.with_extension("json.bak");
+    if bak.exists() {
+        std::fs::rename(&bak, free(format!("{pre}{stamp}.json.bak")))?;
+    }
+    let q = to.join(format!("{pre}{stamp}.json"));
+    if !q.exists() {
+        std::fs::rename(&p, &q)?;
+    } else if std::fs::read(&q)? == std::fs::read(&p)? {
+        std::fs::remove_file(&p)?;
+    } else {
+        // another state of the chart, no mark of its own
+        std::fs::rename(&p, free(format!("{pre}{stamp} other.json.bak")))?;
+    }
+    Ok(true)
+}
+/// Deletes a chart from the library. Its files stay in the folder "deleted", the number is free again.
+pub fn delete(serial: u32) -> Result<(), String> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let io = |e: std::io::Error| format!("Delete: {e}");
+    if is_factory(serial) {
+        return Err("Purchased charts are built in".into());
+    }
+    // a chart from a computer whose clock is ahead must not outlive its deletion
+    let now = std::fs::metadata(Chart::path(serial)).and_then(|m| m.modified()).map_or(std::time::SystemTime::now(), |t| t.max(std::time::SystemTime::now()));
+    let s = now.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let stamp = format!("{} {:02}{:02}{:02}", date((s / 86400) as i64), s / 3600 % 24, s / 60 % 60, s % 60);
+    if bury(serial, &home().join("charts"), &home().join("calibration-photos"), &deleted(), now, &stamp).map_err(io)? {
+        // the date of the file is the time of the deletion
+        std::fs::File::options().write(true).open(deleted().join(format!("{} {stamp}.json", label(serial)))).and_then(|f| f.set_modified(now)).map_err(io)?;
+    }
+    Ok(())
+}
+/// Exchanges the deletions with the backup and carries them out on both sides.
+fn sync_deleted(there: &Path) -> std::io::Result<()> {
+    let marks = |d: &Path| entries(d).filter(|p| p.extension().is_some_and(|e| e == "json")).collect::<Vec<_>>();
+    let far = there.join(DELETED);
+    for (a, b) in [(deleted(), far.clone()), (far.clone(), deleted())] {
+        for p in marks(&a) {
+            let q = b.join(p.file_name().unwrap_or_default());
+            if !q.exists() {
+                std::fs::create_dir_all(&b)?;
+                copy_dated(&p, &q)?;
+            }
+        }
+    }
+    for p in marks(&deleted()) {
+        let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let Some((ft, stamp)) = name.split_once(' ') else { continue };
+        let Some(n) = ft.strip_prefix("FT-").and_then(|n| n.parse().ok()).filter(|n| (1..=MAX_SERIAL).contains(n)) else { continue };
+        let t = std::fs::metadata(&p)?.modified()?;
+        bury(n, &home().join("charts"), &home().join("calibration-photos"), &deleted(), t, stamp)?;
+        bury(n, there, &there.join(PHOTOS), &far, t, stamp)?;
+    }
+    Ok(())
+}
+/// Start-up, calibration, deletion and transfer may overlap.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
 }
@@ -285,7 +369,6 @@ fn copy_newer(a: &Path, b: &Path) -> std::io::Result<bool> {
     copy_dated(a, b).map(|()| true)
 }
 /// Backs up calibration photos, camera profiles and settings next to the charts and fetches what is missing here.
-/// Nothing is deleted in the backup.
 fn backup(there: &Path) -> std::io::Result<(usize, usize)> {
     let (mut got, mut put) = (0, 0);
     let name = |p: &Path| p.file_name().unwrap_or_default().to_os_string();
@@ -362,7 +445,7 @@ pub fn move_shared(from: &Path, parent: &Path) -> Result<PathBuf, String> {
         }
     }
     // removes empty folders only
-    for d in [PHOTOS, PROFILES, STATE].iter().flat_map(|n| folders(&from.join(n)).into_iter().chain([from.join(n)])) {
+    for d in [PHOTOS, PROFILES, STATE, DELETED].iter().flat_map(|n| folders(&from.join(n)).into_iter().chain([from.join(n)])) {
         let _ = std::fs::remove_dir(d);
     }
     let _ = std::fs::remove_dir(from);
@@ -401,11 +484,9 @@ fn copy_dated(a: &Path, b: &Path) -> std::io::Result<()> {
     std::fs::File::options().write(true).open(&t)?.set_modified(std::fs::metadata(a)?.modified()?)?;
     std::fs::rename(t, b)
 }
-/// Syncs the chart files in both directions. The newer one wins, the older one stays as .bak, nothing is deleted.
+/// Syncs the chart files in both directions. The newer one wins, the older one stays as .bak. Charts deleted in the app are moved to a folder for deleted charts on both sides.
 /// Returns (fetched, stored).
 pub fn sync(dir: &Path) -> Result<(usize, usize), String> {
-    // start-up, calibration and transfer may overlap
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     // `dir` may be the folder itself or the one that should contain it
     let there = shared_dir(dir);
@@ -415,6 +496,7 @@ pub fn sync(dir: &Path) -> Result<(usize, usize), String> {
     let here = home().join("charts");
     let io = |e: std::io::Error| format!("Backup: {e}");
     std::fs::create_dir_all(&there).and_then(|()| std::fs::create_dir_all(&here)).map_err(io)?;
+    sync_deleted(&there).map_err(io)?;
     let (mut got, mut put) = (0, 0);
     for n in 1..=MAX_SERIAL {
         let name = format!("{}.json", label(n));

@@ -17,7 +17,7 @@ flowchart LR
 
 ## 1. Finding the chart
 
-Each half of the chart carries four ArUco markers (dictionary 4x4_250). The marker numbers encode the serial number, eight per chart, which allows 31 different charts. Every marker contributes four corners, refined to subpixel precision by fitting straight lines to its edges.
+Each half of the chart carries four ArUco markers (dictionary 4x4_1000). The marker numbers encode the serial number, eight per chart, which allows 125 different charts. A marker only counts if all 16 bits match exactly, and three of the four markers of each half must fit the geometry of the chart. Every marker contributes four corners, refined to subpixel precision by fitting straight lines to its edges.
 
 A homography $`H`$ maps chart coordinates to image coordinates:
 
@@ -254,4 +254,4 @@ The last row is the floor for a 3×3 matrix with this camera in this light. It i
 
 A chart file (`charts/FT-0001.json`) contains serial number, name, printer, profile, date and the origin of the values, plus `patches` (24 entries with Lab, D50, 2°) and `gray` (the deviations $`e_k`$).
 
-Backup works in both directions for charts: the newer version wins, the older one is kept as `.bak`. Calibration photos and camera profiles are fetched if they are missing locally. Settings are only backed up. Nothing is deleted in the backup, except that "Move …" empties the old place once everything has arrived at the new one.
+Backup works in both directions for charts: the newer version wins, the older one is kept as `.bak`. Calibration photos and camera profiles are fetched if they are missing locally. Settings are only backed up. Charts deleted in the app are moved to `deleted` in the library and `Deleted charts` in the backup, everything with this number that is older than the deletion follows on the next sync. Nothing else is deleted in the backup, except that "Move …" empties the old place once everything has arrived at the new one.

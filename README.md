@@ -33,7 +33,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ## Install
 
-**Windows 10/11 (64-bit):** download `Farbtreu-1.5.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** download `Farbtreu-1.6.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 
@@ -127,6 +127,7 @@ Everything stays on your computer. Farbtreu has no account, no telemetry and mak
 | Item | Content |
 |---|---|
 | `charts/` | one file per chart with color values and calibration |
+| `deleted/` | charts deleted in the app, with their calibration photos. You can empty it, but wait until all your computers have synced |
 | `calibration-photos/` | copy of the photo each chart was calibrated with (about 30 MB each) |
 | `profiles/` | copies of the camera profiles written |
 | `settings.json`, `scenes.json` | settings and scenes changed by hand |

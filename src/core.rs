@@ -420,7 +420,7 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
         .collect();
     // 8 markers per serial number: 0-3 left half, 4-7 right half
     let mut all: Vec<Found> = vec![];
-    for s in 0..31 {
+    for s in 0..crate::chart::MAX_SERIAL as usize {
         let mut hs = [[[0.0; 3]; 3]; 2];
         let mut markers = 0;
         let ok = (0..2).all(|half| {

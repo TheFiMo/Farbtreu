@@ -263,12 +263,19 @@ mod tests {
         let p = crate::chart::passport();
         let q = spyder();
         let tough = Shot { fold: [18.0, 28.0], yaw: -22.0, pitch: 18.0, roll: 25.0, width: 700.0, light: [[0.7; 3], [1.0; 3]], veil: [0.03, 0.12], blur: 1.0, ..Shot::default() };
-        for s in [Shot::default(), Shot { fold: [45.0; 2], ..Shot::default() }, Shot { yaw: 55.0, ..Shot::default() }, tough] {
+        for s in [Shot::default(), Shot { fold: [45.0; 2], ..Shot::default() }, Shot { yaw: 55.0, ..Shot::default() }, tough.clone()] {
             let (a, b) = (judge(&s, &c, &paper).expect("own chart").unwrap(), judge(&s, &p, &passport_surface).expect("ColorChecker").unwrap());
             println!("{:.2} {:.2} | {:.2} {:.2}", a.real, a.worst, b.real, b.worst);
             let y = judge(&s, &q, &spyder_surface).expect("SpyderCheckr").unwrap();
             println!("SpyderCheckr {:.2} {:.2}", y.real, y.worst);
             assert!(a.real < 0.5 && b.real < 0.5 && y.real < 0.5, "{s:?}");
+        }
+        // numbers beyond the first 250 markers
+        for n in [32, 125] {
+            let (c, im) = own(n);
+            let paper = |x: f64, y: f64| im.get_pixel_checked(x as u32, y as u32).map(|p| p.0.map(lin));
+            let o = judge(&tough, &c, &paper).expect("high number").unwrap();
+            assert!(c.serial == n && o.real < 0.5);
         }
         // finger on a patch, halves in light of different color
         let s = Shot { finger: Some([1130.0, 900.0, 70.0]), light: [[1.05, 1.0, 0.95], [0.95, 1.0, 1.05]], ..Shot::default() };

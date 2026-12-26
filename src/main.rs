@@ -433,6 +433,8 @@ struct App {
     /// The preview for the current print settings has been requested or is done
     render_asked: bool,
     render_error: Option<String>,
+    /// Chart whose deletion has to be confirmed
+    delete: Option<u32>,
     view: View,
     /// Photo for which the view was last chosen
     viewed: Option<PathBuf>,
@@ -479,7 +481,7 @@ impl App {
             logo, ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
             manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), matte: false, gauge: Gauge::Gray, restore, dropper: None, wb_edit: None, wb_last: None, show: Show::All, ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
-            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, render_error: None, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
+            dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, render_error: None, delete: None, view: View::Split, last_view: View::Split, on_chart: false, plain: false, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
         if a.setup.is_some() {
             return a;
@@ -1269,6 +1271,31 @@ impl App {
                 }
             }
         });
+    }
+    fn delete_chart(&mut self, serial: u32) {
+        if let Err(e) = chart::delete(serial) {
+            self.status = e;
+            return;
+        }
+        self.charts.retain(|c| c.serial != serial);
+        self.set.shots.remove(&serial);
+        self.save_settings();
+        self.sheets.retain(|k, _| k.1 != serial);
+        let own = |c: &&Chart| !chart::is_factory(c.serial);
+        if self.base == Some(serial) {
+            self.base = self.charts.iter().rev().filter(own).find(|c| !c.gray.is_empty()).map(|c| c.serial);
+        }
+        if self.shop_chart == serial {
+            let next = self.charts.iter().rev().find(own).map(|c| (c.serial, !c.gray.is_empty()));
+            self.shop_chart = next.map_or(serial, |n| n.0);
+            self.step = match next { None => Step::Print, Some((_, true)) => Step::Check, Some(_) => Step::Shoot };
+        }
+        (self.shop_photo, self.shop_tex, self.shop_corr) = (None, None, None);
+        (self.serial, self.rendered, self.render_asked, self.confirm) = (self.next_serial(), None, false, false);
+        let again: Vec<PathBuf> = self.solved.keys().cloned().collect();
+        again.into_iter().for_each(|p| self.solve(p));
+        self.status = format!("{} deleted, the number is free again", label(serial));
+        self.start_sync();
     }
     fn keep_chart(&mut self, c: Chart, pre: &str) -> String {
         let s = match c.save() {
@@ -2891,7 +2918,7 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
             card(ui, |ui| self.sync_card(ui));
             ui.add_space(8.0);
         });
-        let mut again = false;
+        let (mut again, mut gone) = (false, None);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             for c in self.charts.iter().rev() {
                 let pass = chart::is_factory(c.serial);
@@ -2903,7 +2930,32 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 p.text(rect.min + egui::vec2(12.0, 10.0), egui::Align2::LEFT_TOP, chart_title(c.serial), egui::FontId::proportional(15.0), Color32::WHITE);
                 p.text(egui::pos2(rect.right() - 12.0, rect.top() + 12.0), egui::Align2::RIGHT_TOP, if pass { "24 patches".into() } else { c.created.clone() }, egui::FontId::proportional(12.0), if on { Color32::from_gray(210) } else { DIM });
                 p.text(rect.min + egui::vec2(12.0, 33.0), egui::Align2::LEFT_TOP, state, egui::FontId::proportional(12.0), if c.gray.is_empty() { WARN } else if on { Color32::from_gray(225) } else { DIM });
+                if !pass {
+                    resp.context_menu(|ui| {
+                        if ui.button("Delete …").clicked() {
+                            self.delete = Some(c.serial);
+                            ui.close();
+                        }
+                    });
+                }
+                if self.delete == Some(c.serial) {
+                    card(ui, |ui| {
+                        ui.colored_label(WARN, format!("Delete {}?", label(c.serial)));
+                        note(ui, "The number becomes free again. Discard the print, so that it is not mistaken for the next one. Calibration and photo move to the folder “deleted” in your library.");
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(!self.shop_busy, egui::Button::new("Yes, delete")).clicked() {
+                                gone = self.delete;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.delete = None;
+                            }
+                        });
+                    });
+                } else if on && !pass && ui.link("Delete …").clicked() {
+                    self.delete = Some(c.serial);
+                }
                 if resp.on_hover_text(&c.name).clicked() && !on {
+                    self.delete = None;
                     self.shop_chart = c.serial;
                     again = matches!(&self.shop_corr, Some(Ok(k)) if k.seen.contains(&c.serial));
                     if !again {
@@ -2914,7 +2966,10 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 }
             }
         });
-        if let (true, Some(p)) = (again, self.shop_photo.clone()) {
+        if let Some(n) = gone {
+            self.delete = None;
+            self.delete_chart(n);
+        } else if let (true, Some(p)) = (again, self.shop_photo.clone()) {
             self.shop_open(p);
         }
     }
@@ -3560,7 +3615,7 @@ const WHITES: [(&str, &str, &str); 5] = [
     ("Copy paper, white fabric, tissues", "Avoid", "Often contain optical brighteners. They glow bluish in daylight, and the photos then turn out too yellow."),
 ];
 const HELP_WHITE: &str = "It does not have to be bright white, but it must reflect red, green and blue equally. The eye cannot judge that, it adapts.\n\nTo test a candidate, photograph it next to a reference you trust, in daylight, and compare both with the eyedropper of your raw editor. Similar temperature and tint mean it is suitable.\n\nThe calibration carries over to every later photo with this chart, so the better reference is worth the effort.";
-const HELP_LIST: &str = "Every print has its own number. It is printed on the chart and encoded in the markers. That is how Farbtreu finds the right calibration in every photo.\n\nFor normal use, one calibrated chart is enough.";
+const HELP_LIST: &str = "Every print has its own number. It is printed on the chart and encoded in the markers. That is how Farbtreu finds the right calibration in every photo.\n\nFor normal use, one calibrated chart is enough. There are 125 numbers. “Delete …” below the selected chart frees its number again.";
 const HELP_SYNC: &str = "Farbtreu backs up your library to the chosen folder, ideally in the cloud: charts with their calibration, calibration photos, camera profiles and the settings of this computer. This happens at start-up, after every calibration and after every transfer. Your other photos are not included.\n\nChoose the same folder on another computer and Farbtreu fetches charts, calibration photos and camera profiles from there. If two versions differ, the newer one wins. Nothing is deleted in the backup.\n\n“Move …” moves the folder with everything in it. If you moved it yourself, Farbtreu looks for it nearby and suggests what it finds.";
 const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.\n\nPhoto lab: choose the ICC profile of the lab for your paper, RGB or CMYK, and save the PNG. It is in Adobe RGB with the profile embedded. The profile of the lab is only used to predict the print, so do not convert the file.";
 const HELP_REF: &str = "The neutral gray reference is the yardstick: a surface that reflects all colors of light equally. Every chart is measured against it, not against another chart. That is why a chart may have a color cast of its own, as long as it is known.\n\nA gray card from the same printer is not suitable, it may have the same color cast. White PTFE thread seal tape, folded several times, works as a substitute.";
@@ -3953,6 +4008,28 @@ mod tests {
         assert_eq!((chart::sync(&b).unwrap(), chart::gauge_photo(30)), ((1, 0), Some(photo.clone())));
         std::fs::remove_file(photo).unwrap();
         assert_eq!((chart::shared_dir(&b), chart::find_shared(&a)), (b.clone(), Some(b)));
+        // deleted here: gone from the backup too, also when an older copy turns up again; a new chart with the number stays
+        let far = chart::shared_dir(&y);
+        chart::keep_photo(30, &raw).unwrap();
+        chart::sync(&far).unwrap();
+        let older = std::fs::read(far.join("FT-0030.json")).unwrap();
+        chart::delete(30).unwrap();
+        chart::sync(&far).unwrap();
+        let photos = |d: &Path| std::fs::read_dir(d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("FT-0030")).count();
+        assert!(!p.exists() && !far.join("FT-0030.json").exists() && chart::gauge_photo(30).is_none() && photos(&far.join("Calibration photos")) == 0);
+        assert!(photos(&chart::home().join("deleted")) >= 2 && photos(&far.join("Deleted charts")) >= 2);
+        std::fs::write(&p, older).unwrap();
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        chart::sync(&far).unwrap();
+        assert!(!p.exists() && !far.join("FT-0030.json").exists());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        c.name = "new".into();
+        c.save().unwrap();
+        chart::sync(&far).unwrap();
+        assert!(p.exists() && far.join("FT-0030.json").exists() && chart::gauge_photo(30).is_none());
+        for e in std::fs::read_dir(chart::home().join("deleted")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("FT-0030")) {
+            let _ = std::fs::remove_file(e.path());
+        }
         let _ = (std::fs::remove_file(&p), std::fs::remove_file(p.with_extension("json.bak")), std::fs::remove_dir_all(&d));
     }
 }
