@@ -64,7 +64,7 @@ The derivation, the white balance solver, the camera profile and the print compe
 |---|---|
 | Camera | Nikon Z5 II, 14-bit NEF |
 | Printer | Canon SELPHY CP1500, a dye-sublimation photo printer, on postcard-size paper |
-| Printer profile | An ICC profile described as made for Canon KP-36IP paper. Not included, bring your own |
+| Printer profile | [ICC profile for the CP1500 with Canon KP-36IP paper](https://www.objektiv-guide.de/icc-profil-canon-selphy/) by Der Objektiv-Guide (page in German, also has one for the CP1300). Not included here, please download it there |
 | White balance reference | White PTFE thread seal tape, folded into several layers |
 | Color reference | Printed color fan deck, photographed next to the first chart in daylight |
 
