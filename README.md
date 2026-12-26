@@ -74,6 +74,27 @@ The derivation, the white balance solver, the camera profile and the print compe
 
 **Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
 
+## Which print to choose
+
+**Recommended: a fine art print from a photo lab, on matte cotton paper.** Gray should stay gray in every light, so the paper white should be neutral and the surface free of glare. These are the values predicted from the ICC profiles of four papers:
+
+| Print | Paper tint (b\*, 0 is neutral) | Darkest gray (L\*, target 20) | Mean distance to the target colors (ΔE2000) |
+|---|---|---|---|
+| **Saal Digital FineArt, Hahnemühle Photo Rag** | **−0.1** | 27 | **2.2** |
+| Canon SELPHY CP1500, at home | −3.1 | 23 | 2.6 |
+| Saal Digital Art Line | −6.4 | 33 | not compared |
+| Saal Digital SoftTouch matte | −8.2 | 30 | 5.4 |
+
+A bluish paper white often points to optical brighteners, which glow more in daylight than under LED light. Calibration removes a constant tint, but not one that changes with the light. The SELPHY print remains the quick and cheap option.
+
+To order one:
+
+1. In **Charts → Print**, choose "Photo lab" and the lab's ICC profile for exactly this paper.
+2. Save the PNG and order it as a 10 × 15 cm print. Switch off automatic image enhancement and check that no marker is cropped.
+3. Calibrate the print like any other. The profile only predicts the colors.
+
+These numbers are predictions. A chart on Photo Rag has not been measured yet.
+
 ## Accuracy: what to expect
 
 ### Is a home-printed chart good enough?
