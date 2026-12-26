@@ -129,7 +129,17 @@ The print file is 1748 × 1181 pixels at 300 dpi, with edges pre-sharpened becau
 
 ## 9. Scenes
 
-Each scene has an anchor photo, usually its chart photo. A new chart or a long pause starts a new scene. If the first chart comes later in the scene, it also applies to the photos before it.
+A chart photo applies to photos of the same camera up to $`v`$ minutes before and after it, 10 by default. In practice the subject often comes first and the chart second, so both directions count equally. Between two charts at times $`t_A`$ and $`t_B`$, the border $`k`$ is placed where
+
+```math
+k^{*} = \arg\min_{k}\; \sum_{n<k}(t_n - t_A) + \sum_{n\ge k}(t_B - t_n) - 2\,(t_k - t_{k-1})
+```
+
+The first two terms assign every photo to the nearer chart, the last one moves the border into a pause, so that a series of the same subject is not split. Photos outside the range of any chart stay uncorrected.
+
+Chart photos taken directly after one another share a scene. Farbtreu then uses the one with the smallest mean ΔE and does not average: reflections and shadows push the values in one direction only, so an average would carry the error along.
+
+Charts whose markers are too small at half resolution are searched again at full resolution.
 
 Farbtreu also compares the camera's own light value and auto white balance with those at the chart. Large differences produce the hint "Different light?". It is only a hint, because auto white balance also varies with the subject.
 

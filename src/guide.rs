@@ -2,8 +2,8 @@
 pub const GUIDE: [(&str, &[&str]); 10] = [
     ("Quick start", &[
         "Farbtreu uses a test chart to measure how light and camera distort colors, and stores the matching correction next to every RAW photo. The RAW file itself is never changed.",
-        "1. At the start of every scene, take one photo with the chart, then shoot normally.",
-        "2. Insert the memory card. Farbtreu shows its RAW photos, including subfolders, by itself. Open other folders under “Photos”. Every photo automatically gets the last chart photo before it.",
+        "1. In every new light, take one photo of the chart, shortly before or after your subject.",
+        "2. Insert the memory card. Farbtreu shows its RAW photos, including subfolders, by itself. Open other folders under “Photos”. Every photo automatically gets the nearest chart photo.",
         "3. Step “1 Assign”: check in the timeline that every photo is in the right scene.",
         "4. Step “2 Correction”: compare the result with the slider, look at the color fit. A ΔE below 1.5 is very good.",
         "5. Store the correction under “Transfer”.",
@@ -18,13 +18,14 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
     ]),
     ("Assigning photos", &[
         "Memory card | Opened at start-up and when inserted, as long as no other folder is open. Switch this off with “open automatically” in the row above the photos. Reading changes nothing on the card.",
-        "Automatic | Every chart photo starts a scene with a number and a color. The photos after it belong to it until the next chart photo or a long pause. If the first chart comes later in the scene, it also applies to the photos before it. Set the length of the pause above the timeline under “New scene after”.",
+        "Automatic | Every chart photo forms a scene with a number and a color. It applies to photos shortly before and after it, 10 minutes by default. Change this above the timeline under “Chart applies for ±”. Between two charts the nearer one counts, and the border preferably falls into a pause.",
         "Timeline | At the bottom are all photos by time of day, with the white balance of the camera below. Colored bands are the scenes. The selected photo is shown large at the top, with the chart photo of its scene on the right for comparison.",
         "Place a divider | Click the colored bar or a pause, the divider goes to the white line. Or use “from here” on the photo, or the X key. A new scene starts to its right, the following numbers move up.",
-        "Scene without a chart | Stays uncorrected, its number is in parentheses. If the light was the same as in another scene, take over its chart on the right. The chart marked “after” is that of the next scene, for example after a long pause.",
+        "Scene without a chart | Stays uncorrected, its number is in parentheses. If the light was the same as in another scene, take over its chart on the right. The chart marked “after” is that of the next scene, for example after a long pause. Or drag a chart photo onto the scene. If it already corrects other photos, it then applies to both.",
+        "Several charts in a scene | Farbtreu uses the one with the smallest ΔE. It does not average, because a reflection on one chart would spoil the result. All charts of the scene are listed on the right, click another one to use it instead.",
         "Move a divider | Drag the handle sideways. After releasing, the first photo to its right is shown large. The divider stops at the chart photo.",
         "Remove a divider | Drag the handle up until “Remove divider” appears, then release. The chart of the left scene applies. If the left one has none, that of the right scene applies.",
-        "Chart photos | Are always corrected, normally by themselves.",
+        "Chart photos | Are always corrected. Taken directly after one another, they share a scene.",
         "Single photos | Select them and press or click the number of the scene. Or drag them onto the scene. Shift+click on a band selects all photos of the section.",
         "Automatic button | After a confirmation, drops all manual dividers and assignments in the open photos.",
         "Keys | 1 to 9 scene, 0 no correction, A all automatic, X divider, arrows to browse, Shift+arrows to extend, Ctrl+A all, Ctrl+Z undo.",
@@ -60,6 +61,7 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "1. Restart it so that it knows the camera profile.",
         "2. In the import dialog, set the develop settings to “None”. Otherwise a preset overwrites all values from Farbtreu.",
         "3. Import. White balance, profile and corrections are set on the sliders, also apply to a direct export and can still be changed.",
+        "Chart photos | When copying or moving, choose whether they stay with the others, go to the subfolder “Charts” or are left out. Farbtreu never deletes them. Keep them: only with them can the correction be calculated again later.",
         "RAW and XMP files must have the same name and be in the same folder.",
     ]),
     ("White balance with the eyedropper", &[
@@ -81,8 +83,8 @@ pub const GUIDE: [(&str, &[&str]); 10] = [
         "Different temperature after import | A develop preset was active during import. Select the photos and choose “Read Metadata from Files”. This replaces your own changes to these photos. Do not choose “Save Metadata to File” first, it overwrites the values from Farbtreu.",
         "Profile missing | Restart your raw editor. On another computer, transfer the correction again there.",
         "Image looks flat or dark | Switch off “Linear tone curve” and transfer again.",
-        "Chart not found | Move closer, keep all corner markers clear, avoid steep angles.",
-        "High ΔE | Shadows, reflections, mixed light or overexposure on the chart. Take a new photo.",
+        "Chart not found | Move closer, keep all corner markers clear, avoid steep angles. The chart should fill at least about a tenth of the image width.",
+        "High ΔE | “Check chart” appears from ΔE 3 on. Shadows, reflections, mixed light or overexposure on the chart. Take a new photo.",
         "What was done? | Every transfer is listed with all files in the log: log.txt in your library folder.",
     ]),
     ("About Farbtreu", &[

@@ -148,6 +148,33 @@ impl Gray {
         let top = s[(s.len() - 1) * 999 / 1000].max(1e-4);
         Gray { w: b.w, h: b.h, px: b.px.par_iter().map(|p| ((p[1] / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8).collect() }
     }
+    /// Green channel at full resolution, for charts whose markers are too small at half resolution.
+    pub fn full(bytes: &[u8]) -> Result<Gray, String> {
+        let r = craft_raw::decode(bytes).map_err(|e| e.to_string())?;
+        let craft_raw::RawData::U16(d) = &r.data else { return Err("RAW files with floating point data are not supported".into()) };
+        let cfa = r.cfa.as_ref().filter(|c| c.width == 2 && c.height == 2 && r.cpp == 1).ok_or("Only cameras with a Bayer sensor are supported")?;
+        let a = r.active_area;
+        let (w, h) = (a.width / 2 * 2, a.height / 2 * 2);
+        let white = r.white_at(0);
+        let green: [bool; 4] = std::array::from_fn(|i| cfa.color_at(a.x + i % 2, a.y + i / 2) == 1);
+        let v = |x: usize, y: usize| ((f32::from(d[(a.y + y) * r.width + a.x + x]) - r.black.at(x, y, 0, 1)) / (white - r.black.at(x, y, 0, 1))).max(0.0);
+        let mut px = vec![0f32; w * h];
+        px.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            for (x, o) in row.iter_mut().enumerate() {
+                *o = if green[y % 2 * 2 + x % 2] {
+                    v(x, y)
+                } else {
+                    // red and blue pixels have green neighbors on all four sides
+                    let (l, r, u, b) = (if x > 0 { x - 1 } else { x + 1 }, if x + 1 < w { x + 1 } else { x - 1 }, if y > 0 { y - 1 } else { y + 1 }, if y + 1 < h { y + 1 } else { y - 1 });
+                    (v(l, y) + v(r, y) + v(x, u) + v(x, b)) / 4.0
+                };
+            }
+        });
+        let mut s: Vec<f32> = px.iter().step_by(149).copied().collect();
+        s.sort_by(f32::total_cmp);
+        let top = s[(s.len() - 1) * 999 / 1000].max(1e-4);
+        Ok(Gray { w, h, px: px.par_iter().map(|p| ((p / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8).collect() })
+    }
     fn at(&self, x: f64, y: f64) -> f64 {
         let (x, y) = (x.clamp(0.0, self.w as f64 - 1.001), y.clamp(0.0, self.h as f64 - 1.001));
         let (i, j) = (x as usize, y as usize);
@@ -308,6 +335,14 @@ pub struct Found {
     pub hs: [M3; 2],
     pub markers: usize,
 }
+impl Found {
+    /// From full to half resolution: pixel (x, y) covers full pixels 2x and 2x + 1.
+    pub fn halved(mut self) -> Found {
+        let m = [[0.5, 0.0, -0.25], [0.0, 0.5, -0.25], [0.0, 0.0, 1.0]];
+        self.hs = self.hs.map(|h| mm(&m, &h));
+        self
+    }
+}
 /// The most visible chart.
 pub fn find_chart(g: &Gray) -> Option<Found> {
     let mut v = find_charts(g);
@@ -342,6 +377,7 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
             let mut out = vec![];
             let mut stack = vec![];
             let mut edge: Vec<P2> = vec![];
+            let (mut area, mut rows) = (Vec::<(usize, usize)>::new(), Vec::<(usize, usize)>::new());
             for i in 0..w * h {
                 if !dark[i] {
                     continue;
@@ -351,13 +387,12 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
                 edge.clear();
                 let (mut n, mut bx) = (0usize, [w, h, 0, 0]);
                 // edge points: the first and last pixel of each row are enough for the hull
-                let mut rows: std::collections::HashMap<usize, (usize, usize)> = Default::default();
+                area.clear();
                 while let Some(p) = stack.pop() {
                     let (x, y) = (p % w, p / w);
                     n += 1;
                     bx = [bx[0].min(x), bx[1].min(y), bx[2].max(x), bx[3].max(y)];
-                    let e = rows.entry(y).or_insert((x, x));
-                    *e = (e.0.min(x), e.1.max(x));
+                    area.push((x, y));
                     for (ok, q) in [(x > 0, p.wrapping_sub(1)), (x + 1 < w, p + 1), (y > 0, p.wrapping_sub(w)), (y + 1 < h, p + w)] {
                         if ok && dark[q] {
                             dark[q] = false;
@@ -369,7 +404,13 @@ pub fn find_charts(g: &Gray) -> Vec<Found> {
                 if bw < 12 || bh < 12 || bw > w / 3 || bh > h / 3 || bw > 3 * bh || bh > 3 * bw || n * 5 < bw * bh {
                     continue;
                 }
-                edge.extend(rows.iter().flat_map(|(&y, &(a, b))| [[a as f64, y as f64], [b as f64, y as f64]]));
+                rows.clear();
+                rows.resize(bh, (w, 0));
+                for &(x, y) in &area {
+                    let e = &mut rows[y - bx[1]];
+                    *e = (e.0.min(x), e.1.max(x));
+                }
+                edge.extend(rows.iter().enumerate().flat_map(|(y, &(a, b))| [a, b].map(|x| [x as f64, (y + bx[1]) as f64])));
                 if let Some(m) = quad(&edge).and_then(|q| refine(g, q)).and_then(|q| read_marker(g, q)) {
                     out.push(m);
                 }

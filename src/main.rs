@@ -24,9 +24,11 @@ fn main() -> eframe::Result {
         check(&args[1..]);
         return Ok(());
     }
-    // farbtreu --light FILE ...: light value and light color as used for the "Different light?" hint
+    // farbtreu --light FILE ...: light value and light color as used for the "Different light?" hint, and the automatic scene
     if args.first().is_some_and(|a| a == "--light") {
-        args[1..].par_iter().map(|f| scene::scan(Path::new(f))).collect::<Vec<_>>().iter().for_each(|p| println!("{} {:?} EV {:.1?} warm {:.2?} {:?}", p.path.file_name().unwrap_or_default().to_string_lossy(), p.time, p.ev, p.warm, p.chart));
+        let all: Vec<Photo> = args[1..].par_iter().map(|f| scene::scan(Path::new(f))).collect();
+        let scenes = scene::anchors(&all, Settings::default().valid);
+        all.iter().zip(scenes).for_each(|(p, s)| println!("{} {} EV {:.1?} warm {:.2?} {:?} scene {}", App::stem(&p.path), clock(p.time), p.ev, p.warm, p.chart, App::stem(&all[s].path)));
         return Ok(());
     }
     // farbtreu --gauge FILE.NEF U V SERIAL show|save: calibrate gray patches (position of the neutral reference in the upright image, 0..1)
@@ -98,6 +100,13 @@ fn check(files: &[String]) {
     }
 }
 
+/// Where chart photos go when copying or moving
+#[derive(PartialEq, Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum ChartPhotos {
+    With,
+    Folder,
+    Leave,
+}
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
@@ -108,7 +117,9 @@ struct Settings {
     mode: Mode,
     by_day: bool,
     steps: scene::Steps,
-    gap: i64,
+    /// Minutes before and after a chart photo in which it applies
+    valid: i64,
+    chart_photos: ChartPhotos,
     icc: Option<PathBuf>,
     printer: String,
     /// Width of the images in the timeline
@@ -118,7 +129,7 @@ struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), gap: 60, icc: None, printer: String::new(), thumb: 150.0, shots: Default::default() }
+        Settings { source: None, auto_card: true, target: None, mode: Mode::Copy, by_day: true, steps: scene::Steps::default(), valid: 10, chart_photos: ChartPhotos::With, icc: None, printer: String::new(), thumb: 150.0, shots: Default::default() }
     }
 }
 fn log_path() -> PathBuf {
@@ -213,6 +224,8 @@ type Manual = HashMap<String, Option<String>>;
 fn manual_path() -> PathBuf {
     chart::home().join("scenes.json")
 }
+/// From this mean ΔE on, something is probably wrong with the chart photo
+const POOR: f64 = 3.0;
 /// Selected photos are being dragged
 struct Dragged;
 /// Color of a scene. The number is always shown with it.
@@ -250,6 +263,8 @@ struct App {
     reveal: Option<usize>,
     /// Photos with a detected chart
     charted: HashSet<PathBuf>,
+    /// Scenes with several charts: the chart photo that is used
+    best: HashMap<PathBuf, PathBuf>,
     /// Confirmation before all manual assignments are dropped
     ask_auto: bool,
     /// A scene border is being dragged
@@ -343,7 +358,7 @@ impl App {
         };
         let mut a = App {
             ctx, tx, rx, tab: Tab::Photos, set, status, sd: None, folder: None, epoch: 0, paths: vec![], photos: vec![], thumbs: HashMap::new(), solved: HashMap::new(),
-            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
+            manual: std::fs::read_to_string(manual_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), undo: vec![], scenes: vec![], hints: vec![], reveal: None, charted: HashSet::new(), best: HashMap::new(), ask_auto: false, pulling: false, chip_at: None, correct: false, wipe: 0.5, link: vec![], sel: HashSet::new(), cur: None, only_sel: false, preview_id: 0, preview_key: None, hist: [None, None], xmp_view: None, source: [None, None], tone: None, unsaved: false, shown: [None, None],
             preview_err: None, loading: false, step: Step::Shoot, sync: chart::sync_dir(), sync_state: String::new(), sync_found: None, shop_chart: 1, shop_photo: None, shop_tex: None, shop_corr: None, shop_big: false, shop_busy: false, job: Job::default(), printers: vec![], serial: 1, name: "My test chart".into(), rendered: None, sheet: None,
             dev: None, confirm: false, confirm_move: false, base: None, card: false, render_id: 0, render_asked: false, view: View::Split, viewed: None, jump: None, sheets: HashMap::new(), shot: std::env::var_os("FARBTREU_SHOT").map(|p| (p.into(), 0)), shot_sent: false, script: script(), charts, setup,
         };
@@ -458,7 +473,7 @@ impl App {
     fn relink(&mut self) {
         let known: Vec<usize> = (0..self.photos.len()).filter(|&i| self.photos[i].is_some()).collect();
         let ph: Vec<Photo> = known.iter().filter_map(|&i| self.photos[i].as_ref().map(|p| Photo { thumb: None, ..p.clone() })).collect();
-        let auto = scene::anchors(&ph, self.set.gap);
+        let auto = scene::anchors(&ph, self.set.valid);
         self.charted = ph.iter().filter(|p| p.chart.is_some()).map(|p| p.path.clone()).collect();
         let by_key: HashMap<String, usize> = ph.iter().enumerate().map(|(j, p)| (scene::key(p), j)).collect();
         // a chart found later by hand within a scene applies to the whole scene
@@ -500,6 +515,59 @@ impl App {
         let mut s: Vec<(usize, usize)> = first.into_iter().collect();
         s.sort_by(|a, b| (ph[a.1].time, &ph[a.1].path).cmp(&(ph[b.1].time, &ph[b.1].path)));
         self.scenes = s.iter().map(|&(j, _)| ph[j].path.clone()).collect();
+        self.find_best();
+    }
+    /// Mark in the manual assignments: this chart photo was chosen by hand for its scene
+    fn use_key(p: &Photo) -> String {
+        format!("use {}", scene::key(p))
+    }
+    /// Chart photos of a scene
+    fn pool(&self, scene: &PathBuf) -> Vec<&Photo> {
+        self.photos.iter().zip(&self.link).filter_map(|(p, l)| p.as_ref().filter(|p| l.as_ref() == Some(scene) && self.charted.contains(&p.path))).collect()
+    }
+    fn chart_error(&self, p: &Path) -> Option<f64> {
+        self.solved.get(p)?.as_ref()?.as_ref().ok().map(Correction::mean)
+    }
+    /// Several charts in a scene are not averaged: reflections and shadows distort in one direction only, so the chart
+    /// with the smallest error is the most reliable one.
+    fn find_best(&mut self) {
+        let mut pools: HashMap<&PathBuf, Vec<&Photo>> = HashMap::new();
+        for (p, l) in self.photos.iter().zip(&self.link) {
+            if let (Some(p), Some(l)) = (p, l) {
+                if self.charted.contains(&p.path) {
+                    pools.entry(l).or_default().push(p);
+                }
+            }
+        }
+        self.best = pools
+            .into_iter()
+            .filter_map(|(l, v)| {
+                let hand = v.iter().find(|p| self.manual.contains_key(&Self::use_key(p)));
+                let b = hand.or_else(|| v.iter().filter(|p| self.chart_error(&p.path).is_some()).min_by(|a, b| self.chart_error(&a.path).unwrap_or(0.0).total_cmp(&self.chart_error(&b.path).unwrap_or(0.0))))?;
+                Some((l.clone(), b.path.clone()))
+            })
+            .collect();
+    }
+    /// The chart photo whose correction a scene gets
+    fn chart_of<'a>(&'a self, scene: &'a PathBuf) -> &'a PathBuf {
+        self.best.get(scene).unwrap_or(scene)
+    }
+    /// Use this chart photo for its scene, or let Farbtreu choose again.
+    fn use_chart(&mut self, i: usize, on: bool) {
+        let Some(l) = self.link[i].clone() else { return };
+        let keys: Vec<String> = self.pool(&l).into_iter().map(Self::use_key).collect();
+        let old = self.manual.clone();
+        for k in keys {
+            self.manual.remove(&k);
+        }
+        if let Some(p) = self.photos[i].as_ref().filter(|_| on) {
+            self.manual.insert(Self::use_key(p), None);
+        }
+        if self.manual != old {
+            self.undo.push(old);
+            self.find_best();
+            self.save_manual();
+        }
     }
     fn has_chart(&self, link: Option<&PathBuf>) -> bool {
         link.is_some_and(|l| self.charted.contains(l))
@@ -529,14 +597,17 @@ impl App {
     fn put(&mut self, to: Option<Option<PathBuf>>) {
         let many = self.sel.len() > 1;
         // in a multiple selection, chart photos stay in their own scene
-        let who: Vec<usize> = self.sel.iter().copied().filter(|&i| self.photos[i].as_ref().is_some_and(|p| !many || p.chart.is_none())).collect();
+        // unless the target has no chart yet: then they bring it
+        let bare = to.as_ref().and_then(Option::as_ref).is_some_and(|t| !self.has_chart(Some(t)));
+        let who: Vec<usize> = self.sel.iter().copied().filter(|&i| self.photos[i].as_ref().is_some_and(|p| !many || bare || p.chart.is_none())).collect();
         let target = to.as_ref().map(|t| t.as_ref().and_then(|t| self.photos.iter().flatten().find(|p| p.path == *t)).map(scene::key));
-        if let (Some(t), [i]) = (&to, who.as_slice()) {
-            if self.charted.contains(&self.paths[*i]) && !self.has_chart(t.as_ref()) {
+        if let (Some(None), [i]) = (&to, who.as_slice()) {
+            if self.charted.contains(&self.paths[*i]) {
                 self.status = "A chart photo is always corrected and therefore keeps its scene".into();
                 return;
             }
         }
+        let brings = who.iter().copied().find(|&i| bare && self.charted.contains(&self.paths[i]));
         let old = self.manual.clone();
         for &i in &who {
             let Some(k) = self.photos[i].as_ref().map(scene::key) else { continue };
@@ -552,6 +623,7 @@ impl App {
         self.relink();
         let n = if who.len() == 1 { "1 photo".into() } else { format!("{} photos", who.len()) };
         self.status = match &to {
+            _ if brings.is_some() => brings.and_then(|i| self.link[i].as_ref()).map_or(String::new(), |l| format!("{} now uses this chart", self.scene_title(Some(l)).0)),
             None => format!("{n} assigned automatically again"),
             Some(None) => format!("{n} without correction"),
             Some(Some(t)) => format!("{n} moved to scene {}", self.scene_no(t).map_or(0, |n| n + 1)),
@@ -584,7 +656,7 @@ impl App {
     }
     /// Drop all manual assignments and dividers in the open photos
     fn hand_made(&self) -> Vec<String> {
-        self.photos.iter().flatten().map(scene::key).filter(|k| self.manual.contains_key(k)).collect()
+        self.photos.iter().flatten().flat_map(|p| [scene::key(p), Self::use_key(p)]).filter(|k| self.manual.contains_key(k)).collect()
     }
     fn all_auto(&mut self) {
         let old = self.manual.clone();
@@ -637,7 +709,7 @@ impl App {
         }
     }
     fn corr(&self, i: usize) -> Option<&Correction> {
-        self.solved.get(self.link[i].as_ref()?)?.as_ref()?.as_ref().ok()
+        self.solved.get(self.chart_of(self.link[i].as_ref()?))?.as_ref()?.as_ref().ok()
     }
     fn busy(&self) -> usize {
         self.photos.iter().filter(|p| p.is_none()).count() + self.solved.values().filter(|s| s.is_none()).count()
@@ -685,6 +757,7 @@ impl App {
                     }
                     self.sheets.retain(|k, _| k.0 != p);
                     self.solved.insert(p, Some(r));
+                    self.find_best();
                     self.preview_key = None;
                 }
                 Msg::Preview(id, r) if id == self.preview_id => {
@@ -949,7 +1022,7 @@ impl App {
             format!("  Steps: white balance on, color matrix {}, linear tone curve {}, lens correction {}, color fringes {}, finishing {}", on(s.matrix), on(s.linear), on(s.lens), on(s.ca), if s.finish { format!("white and black point {}, contrast {}, sharpness {}", on(s.auto), s.contrast, s.sharp) } else { "off".into() }),
         ];
         for &i in &idx {
-            let (Some(shot), Some(c)) = (self.link[i].clone(), self.corr(i)) else { continue };
+            let (Some(shot), Some(c)) = (self.link[i].as_ref().map(|l| self.chart_of(l).clone()), self.corr(i)) else { continue };
             if names.contains_key(&shot) {
                 continue;
             }
@@ -964,9 +1037,11 @@ impl App {
             }
             names.insert(shot, (n, wb(c), c.neutral));
         }
+        let stay = self.stay();
         let items: Vec<Item> = idx
             .iter()
-            .map(|&i| Item { path: self.paths[i].clone(), time: self.photos[i].as_ref().and_then(|p| p.time), profile: self.link[i].as_ref().and_then(|s| names.get(s)).cloned(), steps: s })
+            .filter(|&&i| !stay || !self.charted.contains(&self.paths[i]))
+            .map(|&i| Item { path: self.paths[i].clone(), time: self.photos[i].as_ref().and_then(|p| p.time), profile: self.link[i].as_ref().and_then(|s| names.get(self.chart_of(s))).cloned(), steps: s, aside: self.set.chart_photos == ChartPhotos::Folder && self.charted.contains(&self.paths[i]) })
             .collect();
         self.job = Job { total: items.len(), running: true, ..Default::default() };
         self.save_settings();
@@ -992,6 +1067,11 @@ impl App {
             }
             let _ = tx.send(Msg::MoveEnd);
         });
+    }
+
+    /// Chart photos are left out of the transfer
+    fn stay(&self) -> bool {
+        self.set.mode != Mode::InPlace && self.set.chart_photos == ChartPhotos::Leave
     }
 
     // ---------- user interface ----------
@@ -1038,14 +1118,14 @@ impl App {
     /// Heading of a scene
     fn scene_title(&self, link: Option<&PathBuf>) -> (String, Color32) {
         match link.and_then(|s| Some((s, self.scene_no(s)?))) {
-            Some((s, n)) => (format!("Scene {}  ·  {}", n + 1, if self.has_chart(Some(s)) { Self::stem(s) } else { "no chart".into() }), scene_color(n)),
+            Some((s, n)) => (format!("Scene {}  ·  {}", n + 1, if self.has_chart(Some(s)) { Self::stem(self.chart_of(s)) } else { "no chart".into() }), scene_color(n)),
             None => ("Without correction".into(), Color32::from_gray(150)),
         }
     }
     fn scene_state(&self, link: Option<&PathBuf>) -> String {
-        match link.filter(|l| self.has_chart(Some(*l))).map(|s| self.solved.get(s)) {
+        match link.filter(|l| self.has_chart(Some(*l))).map(|s| self.solved.get(self.chart_of(s))) {
             None => "stays uncorrected".into(),
-            Some(Some(Some(Ok(c)))) => format!("{}  ·  ΔE {}", label(c.serial), num(c.mean(), 1)),
+            Some(Some(Some(Ok(c)))) => format!("{}  ·  ΔE {}{}", label(c.serial), num(c.mean(), 1), if c.mean() < POOR { "" } else { ", check chart" }),
             Some(Some(Some(Err(e)))) => e.clone(),
             _ => "Evaluating chart …".into(),
         }
@@ -1157,7 +1237,7 @@ impl App {
                 }
             }
             let Some(i) = self.cur.filter(|&i| i < self.paths.len()) else {
-                ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nPhotograph the chart first, then your subjects.\nFarbtreu assigns the correction automatically." } else { "Reading photos …" }).size(16.0).color(DIM)));
+                ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nTake a photo of the chart shortly before or after your subject.\nFarbtreu assigns the correction automatically." } else { "Reading photos …" }).size(16.0).color(DIM)));
                 return;
             };
             self.load_preview(i, false);
@@ -1220,11 +1300,12 @@ impl App {
         let Some(p) = self.photos[i].clone() else { return };
         let link = self.link[i].clone();
         let mut take: Option<PathBuf> = None;
-        card(ui, |ui| {
+        let mut choose: Option<(usize, bool)> = None;
+        egui::ScrollArea::vertical().id_salt("light").show(ui, |ui| card(ui, |ui| {
             let (t, col) = self.scene_title(link.as_ref());
             head(ui, "Same light?", HELP_LIGHT);
             ui.label(RichText::new(t).strong().color(col));
-            let j = link.as_ref().and_then(|l| self.paths.iter().position(|x| x == l));
+            let j = link.as_ref().and_then(|l| self.paths.iter().position(|x| x == self.chart_of(l)));
             if j.is_some() && !self.has_chart(link.as_ref()) {
                 note(ui, "This scene has no chart and stays uncorrected.");
                 // chart taken before or only afterwards: take it over with one click
@@ -1251,7 +1332,7 @@ impl App {
                 }
                 ui.add_space(4.0);
             } else if j == Some(i) {
-                note(ui, "This is the chart photo of this scene");
+                note(ui, "This is the chart photo of this scene, or drag it onto another scene to use it there too");
             } else if j.is_none() {
                 note(ui, "This photo gets no correction");
             } else if let Some(j) = j {
@@ -1281,6 +1362,26 @@ impl App {
             if let Some(h) = self.hints[i] {
                 ui.colored_label(WARN, format!("Different light? {h}"));
             }
+            if self.corr(i).is_some_and(|c| c.mean() >= POOR) {
+                ui.colored_label(WARN, "High ΔE at the chart").on_hover_text("Probably reflections, shadows or mixed light on the chart. If a neighboring scene had the same light, its chart may be the better choice: press its number.");
+            }
+            // several charts: the best one counts, another can be chosen
+            let pool: Vec<(usize, String, Option<f64>, bool)> = link.as_ref().map_or(vec![], |l| self.pool(l)).into_iter().filter_map(|q| Some((self.paths.iter().position(|x| *x == q.path)?, Self::stem(&q.path), self.chart_error(&q.path), self.manual.contains_key(&Self::use_key(q))))).collect();
+            if pool.len() > 1 {
+                ui.add_space(4.0);
+                ui.label(format!("{} charts in this scene:", pool.len())).on_hover_text("Farbtreu uses the one with the smallest ΔE. They are not averaged, because a reflection on one chart would spoil the result.");
+                for (k, name, e, _) in &pool {
+                    let t = format!("{name}   {}{}", e.map_or("not evaluated".into(), |e| format!("ΔE {}", num(e, 1))), if j == Some(*k) { "   in use" } else { "" });
+                    if ui.selectable_label(j == Some(*k), t).on_hover_text("Click to use this chart for the scene").clicked() {
+                        choose = Some((*k, true));
+                    }
+                }
+                if let Some(q) = pool.iter().find(|q| q.3) {
+                    if ui.link("Use the best one automatically").clicked() {
+                        choose = Some((q.0, false));
+                    }
+                }
+            }
             if p.chart.is_none() {
                 match self.solved.get(&self.paths[i]) {
                     None => {
@@ -1292,7 +1393,10 @@ impl App {
                     Some(_) => { note(ui, "Searching …"); }
                 }
             }
-        });
+        }));
+        if let Some((k, on)) = choose {
+            self.use_chart(k, on);
+        }
         if let Some(t) = take {
             let all: Vec<usize> = self.order().into_iter().filter(|&k| self.link[k] == link).collect();
             self.join(&all, Some(t));
@@ -1619,7 +1723,7 @@ impl App {
                     let on = on(Some(s));
                     let full = self.has_chart(Some(s));
                     let b = egui::Button::new(RichText::new(if full { format!("{}", k + 1) } else { format!("({})", k + 1) }).strong().color(if on { Color32::from_gray(16) } else { scene_color(k) })).fill(if on { scene_color(k) } else { Color32::from_gray(52) }).min_size(egui::vec2(32.0, 0.0));
-                    let r = ui.add(b).on_hover_text(format!("Scene {}, {}{}", k + 1, if full { format!("chart photo {}", Self::stem(s)) } else { "no chart yet".into() }, if k < 9 { format!(" (key {})", k + 1) } else { String::new() }));
+                    let r = ui.add(b).on_hover_text(format!("Scene {}, {}{}", k + 1, if full { format!("chart photo {}", Self::stem(self.chart_of(s))) } else { "no chart yet".into() }, if k < 9 { format!(" (key {})", k + 1) } else { String::new() }));
                     if on && self.chip_at.as_ref().is_none_or(|c| c.0 != k || c.1 != *s) {
                         r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
                         at = Some((k, s.clone()));
@@ -1643,10 +1747,10 @@ impl App {
                 ui.spacing_mut().slider_width = 90.0;
                 ui.add(egui::Slider::new(&mut self.set.thumb, 100.0..=260.0).show_value(false)).on_hover_text("Image size in the timeline");
                 note(ui, "Size");
-                if ui.add(egui::DragValue::new(&mut self.set.gap).range(1..=1440).suffix(" min")).on_hover_text("After a pause of this length the last chart no longer applies").changed() {
+                if ui.add(egui::DragValue::new(&mut self.set.valid).range(1..=1440).suffix(" min")).on_hover_text("A chart photo applies to photos up to this long before and after it. Between two charts, the nearer one counts.").changed() {
                     self.relink();
                 }
-                note(ui, "New scene after");
+                note(ui, "Chart applies for ±");
             });
         });
         ui.add_space(2.0);
@@ -1723,7 +1827,7 @@ impl App {
 
     /// Request a large preview, never two at once. It is faster without correction.
     fn load_preview(&mut self, i: usize, corrected: bool) {
-        let key = (self.paths[i].clone(), self.link[i].clone().filter(|_| corrected), self.set.steps.matrix);
+        let key = (self.paths[i].clone(), self.link[i].as_ref().filter(|_| corrected).map(|l| self.chart_of(l).clone()), self.set.steps.matrix);
         if self.preview_key.as_ref() != Some(&key) && !self.loading {
             self.preview_key = Some(key.clone());
             self.preview_id += 1;
@@ -1751,12 +1855,12 @@ impl App {
 
     fn preview(&mut self, ui: &mut Ui) {
         let Some(i) = self.cur.filter(|&i| i < self.paths.len()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nPhotograph the chart first, then your subjects.\nFarbtreu assigns the correction automatically." } else { "Choose a photo from the list" }).size(16.0).color(DIM)));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(if self.paths.is_empty() { "Drop RAW photos or a folder here\n\nTake a photo of the chart shortly before or after your subject.\nFarbtreu assigns the correction automatically." } else { "Choose a photo from the list" }).size(16.0).color(DIM)));
             return;
         };
         // chart photos show their evaluation right away, other photos the comparison
         if self.photos[i].is_some() && self.viewed.as_ref() != Some(&self.paths[i]) {
-            let chart = self.link[i].as_ref() == Some(&self.paths[i]) && self.has_chart(self.link[i].as_ref());
+            let chart = self.link[i].as_ref().is_some_and(|l| *self.chart_of(l) == self.paths[i]) && self.has_chart(self.link[i].as_ref());
             if chart { self.view = View::Fit; } else if self.view == View::Fit { self.view = View::Split; }
             self.viewed = Some(self.paths[i].clone());
         }
@@ -1775,7 +1879,7 @@ impl App {
             ui.selectable_value(&mut self.view, View::After, "After");
         });
         if self.view == View::Fit {
-            match self.link[i].clone().filter(|l| self.has_chart(Some(l))) {
+            match self.link[i].as_ref().filter(|l| self.has_chart(Some(l))).map(|l| self.chart_of(l).clone()) {
                 None => { note(ui, "No chart assigned, so there is no evaluation"); }
                 Some(shot) => match self.solved.get(&shot).cloned() {
                     Some(Some(Ok(c))) => self.fit_view(ui, shot, &c),
@@ -1959,7 +2063,7 @@ impl App {
                 note(ui, "Nothing is written for this photo");
                 return;
             };
-            let Some(shot) = self.link[i].as_ref().and_then(|l| self.photos.iter().flatten().find(|p| p.path == *l)) else { return };
+            let Some(shot) = self.link[i].as_ref().and_then(|l| self.photos.iter().flatten().find(|p| p.path == *self.chart_of(l))) else { return };
             let name = scene::profile_name(shot, c.serial, s);
             let key = format!("{}|{name}|{:?}|{:?}{}", self.paths[i].display(), wb(c), s, format!("{:?}", self.tone));
             if self.xmp_view.as_ref().is_none_or(|v| v.0 != key) {
@@ -1995,7 +2099,7 @@ impl App {
     fn correction_card(&mut self, ui: &mut Ui) {
         head(ui, "Correction", HELP_FIT);
         if let Some(i) = self.cur.filter(|&i| i < self.paths.len()) {
-            let named = |k: usize, s: &PathBuf| if self.has_chart(Some(s)) { format!("Scene {}, chart {}", k + 1, Self::stem(s)) } else { format!("Scene {}, no chart", k + 1) };
+            let named = |k: usize, s: &PathBuf| if self.has_chart(Some(s)) { format!("Scene {}, chart {}", k + 1, Self::stem(self.chart_of(s))) } else { format!("Scene {}, no chart", k + 1) };
             let hand = self.photos[i].as_ref().is_some_and(|p| self.manual.contains_key(&scene::key(p)));
             let text = match self.link[i].as_ref() {
                 Some(s) => format!("{}{}", self.scene_no(s).map_or_else(|| Self::stem(s), |k| named(k, s)), if hand { "" } else { " (automatic)" }),
@@ -2003,7 +2107,7 @@ impl App {
             };
             let mut pick: Option<Option<Option<PathBuf>>> = None;
             egui::ComboBox::from_id_salt("chart").width(ui.available_width() - 8.0).selected_text(text).show_ui(ui, |ui| {
-                if ui.button("Automatic (last chart)").clicked() {
+                if ui.button("Automatic (nearest chart)").clicked() {
                     pick = Some(None);
                 }
                 for (k, s) in self.scenes.iter().enumerate() {
@@ -2034,7 +2138,7 @@ impl App {
                     };
                     row("Chart", if c.serial == chart::PASSPORT { c.chart_name.clone() } else { label(c.serial) });
                     let m = c.mean();
-                    row("Accuracy", format!("ΔE {}, {}", num(m, 2), if m < 1.5 { "very good" } else if m < 3.0 { "good" } else { "please check" }));
+                    row("Accuracy", format!("ΔE {}, {}", num(m, 2), if m < 1.5 { "very good" } else if m < POOR { "good" } else { "please check" }));
                     row("Neutral point", c.gray_spread.map_or("not calibrated".into(), |s| format!("Gray patches, ±{} %", num(s, 1))));
                 }).response.on_hover_text(format!("Worst patch: ΔE {}\nCross-check: ΔE {}\nLight falloff across the chart: {}", num(c.max(), 2), num(c.loo, 2), c.light.map_or("not measurable".into(), |l| format!("{:.0} %", l * 100.0))));
                 if let Some(k) = self.photos[i].as_ref().filter(|p| p.model != c.camera) {
@@ -2085,10 +2189,25 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(&t).size(12.0).color(DIM)).truncate()).on_hover_text(&t);
             });
             ui.checkbox(&mut self.set.by_day, "Sort by year and day");
+            ui.horizontal(|ui| {
+                note(ui, "Chart photos");
+                let c = &mut self.set.chart_photos;
+                let old = *c;
+                let name = |c: ChartPhotos| match c { ChartPhotos::With => "with the others", ChartPhotos::Folder => "in subfolder “Charts”", ChartPhotos::Leave => "leave out" };
+                egui::ComboBox::from_id_salt("chart photos").selected_text(name(*c)).show_ui(ui, |ui| {
+                    for v in [ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave] {
+                        ui.selectable_value(c, v, name(v));
+                    }
+                }).response.on_hover_text("Keep your chart photos: with them, the correction can be calculated again later, for example after a new calibration. “Leave out” leaves them where they are, nothing is deleted.");
+                if *c != old {
+                    self.save_settings();
+                }
+            });
         }
         ui.checkbox(&mut self.only_sel, format!("Selected photos only ({})", self.sel.len()));
-        let n = if self.only_sel { self.sel.len() } else { self.paths.len() };
-        let with = (0..self.paths.len()).filter(|i| (!self.only_sel || self.sel.contains(i)) && self.corr(*i).is_some()).count();
+        let stay = self.stay();
+        let who: Vec<usize> = (0..self.paths.len()).filter(|i| (!self.only_sel || self.sel.contains(i)) && !(stay && self.charted.contains(&self.paths[*i]))).collect();
+        let (n, with) = (who.len(), who.iter().filter(|&&i| self.corr(i).is_some()).count());
         note(ui, format!("{n} photos, {with} with correction"));
         let busy = self.busy();
         // for test runs only: starts as soon as everything has been read
@@ -2854,9 +2973,9 @@ const FIELDS: [(&str, &str); 6] = [
 ];
 const HELP_PICK: &str = "Only needed if you set the white balance yourself with the eyedropper. The patch has a small, known color cast, and this change compensates it. If you use the values from Farbtreu, there is nothing to do.";
 const HELP_CHECK: &str = "The blue outline marks the patch with the smallest color cast. Click it with the white balance eyedropper in other programs. White 95 and gray 20 are ruled out, they are too bright and too dark.\n\nR and B show how far red and blue deviate from the neutral gray reference. One photo measures this to about 1 %.\n\nFarbtreu itself uses all gray patches with their measured values. No reprint is needed for that.";
-const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same light. Another chart photo automatically starts a new one, and so does a long pause. The first chart also applies to the photos before it. Numbers in parentheses have no chart yet.\n\nPlace a divider: click the bar or a pause. A new scene starts to its right.\nMove a divider: drag the handle sideways.\nRemove a divider: drag the handle up.\n\nA scene without a chart, but the same light as next door? Click the scene and take over the chart on the right.\n\nKeys: 1 to 9 scene, 0 no correction, A all automatic, X divider before the selected photo, arrows to browse, Shift+arrows to extend, Ctrl+Z undo.";
+const HELP_SCENES: &str = "Every colored bar is a scene: photos in the same light. A chart photo applies to the photos shortly before and after it. Between two charts the nearer one counts. Numbers in parentheses have no chart yet.\n\nPlace a divider: click the bar or a pause. A new scene starts to its right.\nMove a divider: drag the handle sideways.\nRemove a divider: drag the handle up.\n\nA scene without a chart, but the same light as next door? Click the scene and take over the chart on the right, or drag a chart photo onto it.\n\nSeveral charts in one scene? The one with the smallest ΔE is used, on the right you can choose another.\n\nKeys: 1 to 9 scene, 0 no correction, A all automatic, X divider before the selected photo, arrows to browse, Shift+arrows to extend, Ctrl+Z undo.";
 const HELP_LIGHT: &str = "The chart photo of the scene at the top, the values side by side below.\n\nCamera WB is the white balance the camera chose. If it was set to auto, a big jump means different light. Small differences are normal, auto white balance varies with the subject.\n\nLight value is the brightness from aperture, shutter speed and ISO. One step is one stop.";
-const HELP_FIT: &str = "Every photo gets the correction of the last chart photo before it. After a longer pause a new scene begins, which needs a new chart photo. You can also choose the chart by hand.\n\nΔE is the color distance between target and photo after correction: below 1 barely visible, from 3 clearly visible. The cross-check measures patches that were left out of the calculation.";
+const HELP_FIT: &str = "Every photo gets the correction of the nearest chart photo, before or after it. If none is close enough in time, it stays uncorrected. You can also choose the chart by hand.\n\nΔE is the color distance between target and photo after correction: below 1 barely visible, from 3 clearly visible. The cross-check measures patches that were left out of the calculation.";
 const HELP_STEPS: &str = "These steps are everything Farbtreu sets. Cropping is not touched, the RAW file is never changed.\n\nFinishing is a matter of taste, not a correction: per photo it pulls the brightest areas to white and the darkest to black, plus contrast and sharpness. The preview shows an approximation.\n\nThe values are suggestions: after import, white balance, profile and lens correction are set on the sliders, take effect immediately, also on export, and can be changed there.\n\nThey are stored in an XMP file next to the RAW file and in a camera profile. “Show file contents” displays both.";
 const HELP_MOVE: &str = "1. Transfer the photos.\n2. Restart your raw editor so that it knows the camera profile.\n3. In the import dialog, set the develop settings to “None”, otherwise the preset overwrites all values. Then import.\n\nAlready imported? Select the photos and choose “Read Metadata from Files”.\n\nRAW and XMP files must stay together.";
 

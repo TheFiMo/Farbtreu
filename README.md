@@ -16,14 +16,14 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 - **Prints its own chart**: 24 patches and machine-readable markers on a 10 × 15 cm photo print, color managed through your printer's ICC profile. Every print has its own number and its own calibration.
 - **Also reads a ColorChecker** with 24 patches (Classic, Passport, Mini; reference values from November 2014 onwards).
-- **Scenes on a timeline**: photos are grouped by chart and by pauses. Drag dividers to correct the grouping.
+- **Scenes on a timeline**: every photo gets the nearest chart, taken before or after it. Drag dividers to correct the grouping.
 - **Before/after view and fit report** with ΔE2000 for every patch and a cross-check on patches the fit has not seen.
 - **Standard output**: temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your raw editor.
 - **Library backup** to a folder of your choice, for example in the cloud, shared between your computers.
 
 ## Install
 
-**Windows 10/11 (64-bit):** run `Farbtreu-1.0.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** run `Farbtreu-1.1.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 
@@ -34,7 +34,7 @@ On first start, Farbtreu asks where to keep its library and, optionally, where t
 1. **Charts → 1 Print**: choose your printer's ICC profile and print. Switch off all color enhancement in the printer driver.
 2. Photograph the print next to a neutral gray reference in even daylight.
 3. **3 Calibrate**: click the reference in that photo. The chart is now calibrated.
-4. Put the chart into the first photo of every scene, then shoot normally.
+4. Take one photo of the chart in every new light, shortly before or after your subject.
 5. Open the memory card in Farbtreu, check the timeline and transfer the corrections.
 6. **Restart Lightroom**, then import without a develop preset.
 

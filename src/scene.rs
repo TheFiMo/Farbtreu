@@ -132,7 +132,14 @@ pub fn scan(path: &Path) -> Photo {
             p.chart = scan_chart(&im).or_else(|| {
                 let big = decode_preview(&b, 6000).filter(|l| l.width() > im.width() * 3 / 2)?;
                 let k = (big.width().max(big.height()) / 3000).max(1);
-                scan_chart(&if k > 1 { big.thumbnail(big.width() / k, big.height() / k) } else { big })
+                if k == 1 {
+                    return scan_chart(&big);
+                }
+                // last resort is full resolution: a chart far away in the scene
+                scan_chart(&big.thumbnail(big.width() / k, big.height() / k)).or_else(|| {
+                    let g = big.to_luma8();
+                    find_chart(&Gray { w: g.width() as usize, h: g.height() as usize, px: g.into_raw() }).map(|f| f.serial)
+                })
             });
             p.thumb = Some(to_img(upright(im, m.orientation.map_or(1, Orientation::to_exif)), 320));
         }
@@ -153,10 +160,15 @@ fn scan_chart(im: &image::DynamicImage) -> Option<u32> {
 /// Full evaluation of the chart photo from the RAW data.
 /// `want`: use this chart if there are several in the photo. Otherwise the most recent calibrated one.
 pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<Correction, String> {
-    let half = load(path)?;
-    let own = find_charts(&Gray::from_half(&half));
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let half = load_half(&bytes)?;
+    let mut own = find_charts(&Gray::from_half(&half));
+    let pass = find_passport(&half);
+    if own.is_empty() && pass.is_none() {
+        own = find_charts(&Gray::full(&bytes)?).into_iter().map(Found::halved).collect();
+    }
     let seen: Vec<u32> = own.iter().map(|f| f.serial).collect();
-    let f = find_passport(&half).or_else(|| pick(own, charts, want)).ok_or(NOT_FOUND)?;
+    let f = pass.or_else(|| pick(own, charts, want)).ok_or(NOT_FOUND)?;
     let chart = charts.iter().find(|c| c.serial == f.serial).ok_or(format!("No calibration data for chart {}", crate::chart::label(f.serial)))?;
     let mut c = correction(&measure(&half, &f)?, chart, &half.model)?;
     c.sheet = Some(std::sync::Arc::new(sheet(&half, &f, &c)));
@@ -499,61 +511,64 @@ pub fn preview(path: &Path, c: Option<&Correction>, matrix: bool) -> Result<(Opt
     Ok((Some(show(j)), Some(show(n)), Some(auto_tone(&half, c.neutral))))
 }
 
-/// Assigns to every photo the preceding chart photo of the same camera. A pause of more than
-/// `gap` minutes starts a new scene, which stays uncorrected without a chart of its own.
-pub fn assign(photos: &[Photo], gap: i64) -> Vec<Option<usize>> {
-    let mut out = vec![None; photos.len()];
-    let mut order: Vec<usize> = (0..photos.len()).collect();
+/// Chart photos taken directly after one another within this many seconds share a scene.
+const CHART_SERIES: i64 = 120;
+/// Scene of every photo, named after one of its photos. A chart applies to the photos of the same camera up to `valid`
+/// minutes before and after it. Between two charts the border lies where little time separates the photos from their chart,
+/// preferably in a pause. Photos without a chart form scenes of their own, a pause of more than `valid` minutes starts a new one.
+pub fn anchors(photos: &[Photo], valid: i64) -> Vec<usize> {
+    let valid = valid * 60;
+    let mut out: Vec<usize> = (0..photos.len()).collect();
+    let mut order = out.clone();
     order.sort_by(|&a, &b| (photos[a].time, &photos[a].path).cmp(&(photos[b].time, &photos[b].path)));
-    let mut state: std::collections::HashMap<&str, (i64, Option<usize>)> = Default::default();
-    for i in order {
-        let p = &photos[i];
-        let Some(t) = p.time else {
-            out[i] = p.chart.map(|_| i);
-            continue;
-        };
-        let s = state.entry(&p.model).or_insert((t, None));
-        if t - s.0 > gap * 60 {
-            s.1 = None;
+    let mut cameras: Vec<&str> = photos.iter().map(|p| p.model.as_str()).collect();
+    cameras.sort_unstable();
+    cameras.dedup();
+    for m in cameras {
+        let (row, undated): (Vec<usize>, Vec<usize>) = order.iter().copied().filter(|&i| photos[i].model == m).partition(|&i| photos[i].time.is_some());
+        let t = |n: usize| photos[row[n]].time.unwrap_or(0);
+        // series of chart photos: first and last position
+        let mut series: Vec<(usize, usize)> = vec![];
+        for n in (0..row.len()).filter(|&n| photos[row[n]].chart.is_some()) {
+            match series.last_mut() {
+                Some(s) if s.1 + 1 == n && t(n) - t(s.1) <= CHART_SERIES => s.1 = n,
+                _ => series.push((n, n)),
+            }
         }
-        s.0 = t;
-        if p.chart.is_some() {
-            s.1 = Some(i);
+        let mut link: Vec<Option<usize>> = vec![None; row.len()];
+        for &(a, b) in &series {
+            link[a..=b].fill(Some(row[a]));
         }
-        out[i] = s.1;
-    }
-    out
-}
-
-/// Like `assign`, but photos without a chart form scenes of their own: they point to the first photo of their run.
-/// A run ends after a pause of `gap` minutes. If a chart of the same camera follows before that, it also applies to the run before it.
-pub fn anchors(photos: &[Photo], gap: i64) -> Vec<usize> {
-    let auto = assign(photos, gap);
-    let mut order: Vec<usize> = (0..photos.len()).collect();
-    order.sort_by(|&a, &b| (photos[a].time, &photos[a].path).cmp(&(photos[b].time, &photos[b].path)));
-    let mut run: std::collections::HashMap<&str, (Option<i64>, usize)> = Default::default();
-    let mut out = vec![0; photos.len()];
-    let mut later: std::collections::HashMap<usize, usize> = Default::default();
-    for i in order {
-        let p = &photos[i];
-        out[i] = if let Some(c) = auto[i] {
-            if let Some((t, r)) = run.remove(p.model.as_str()) {
-                if t.zip(p.time).is_some_and(|(a, b)| b - a <= gap * 60) {
-                    later.insert(r, c);
+        // photos before the first, between two and after the last series
+        for k in 0..=series.len() {
+            let left = k.checked_sub(1).map(|k| series[k]);
+            let right = series.get(k).copied();
+            let (from, to) = (left.map_or(0, |s| s.1 + 1), right.map_or(row.len(), |s| s.0));
+            let since = |n: usize| left.map_or(i64::MAX, |s| t(n) - t(s.1));
+            let until = |n: usize| right.map_or(i64::MAX, |s| t(s.0) - t(n));
+            let border = match (left, right) {
+                (Some(_), Some(_)) => {
+                    let cost = |d: i64| if d > valid { 1_000_000 + d } else { d };
+                    (from..=to).min_by_key(|&c| (from..c).map(|n| cost(since(n))).sum::<i64>() + (c..to).map(|n| cost(until(n))).sum::<i64>() - 2 * (t(c) - t(c - 1)).min(valid)).unwrap_or(to)
                 }
+                (None, _) => from,
+                _ => to,
+            };
+            for n in from..to {
+                let (d, s) = if n < border { (since(n), left) } else { (until(n), right) };
+                link[n] = s.filter(|_| d <= valid).map(|s| row[s.0]);
             }
-            c
-        } else {
-            let r = run.entry(&p.model).or_insert((p.time, i));
-            if r.0.zip(p.time).map_or(r.0 != p.time, |(a, b)| b - a > gap * 60) {
-                r.1 = i;
-            }
-            r.0 = p.time;
-            r.1
-        };
-    }
-    for o in &mut out {
-        *o = later.get(o).copied().unwrap_or(*o);
+        }
+        let mut run: Option<(i64, usize)> = None;
+        for n in 0..row.len() {
+            out[row[n]] = link[n].unwrap_or_else(|| run.filter(|r| t(n) - r.0 <= valid).map_or(row[n], |r| r.1));
+            run = link[n].is_none().then_some((t(n), out[row[n]]));
+        }
+        // without a capture time: charts by themselves, everything else in one scene
+        let first = undated.iter().copied().find(|&i| photos[i].chart.is_none());
+        for i in undated.into_iter().filter(|&i| photos[i].chart.is_none()) {
+            out[i] = first.unwrap_or(i);
+        }
     }
     out
 }
@@ -747,6 +762,8 @@ pub struct Item {
     /// Profile name, white balance and camera RGB of neutral
     pub profile: Option<(String, (u32, i32), V3)>,
     pub steps: Steps,
+    /// Into the subfolder for chart photos
+    pub aside: bool,
 }
 fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
     Ok(fs::metadata(a)?.len() == fs::metadata(b)?.len() && fs::read(a)? == fs::read(b)?)
@@ -763,6 +780,9 @@ pub fn transfer(it: &Item, mode: Mode, target: &Path, by_day: bool) -> Result<Pa
         if by_day {
             let d = it.time.map_or("no date".into(), |t| crate::chart::date(t.div_euclid(86400)));
             dir = if d.len() == 10 { dir.join(&d[..4]).join(d) } else { dir.join(d) };
+        }
+        if it.aside {
+            dir = dir.join("Charts");
         }
         fs::create_dir_all(&dir).map_err(err)?;
         let (stem, ext) = (it.path.file_stem().unwrap_or_default().to_string_lossy().into_owned(), it.path.extension().unwrap_or_default().to_string_lossy().into_owned());
@@ -836,7 +856,7 @@ mod tests {
         fs::write(&src, b"new").unwrap();
         fs::write(a.join("X.xmp"), "<rdf:Description rdf:about=\"\" xmlns:crs=\"u\" crs:Tint=\"+3\" xmp:Rating=\"4\"/>").unwrap();
         fs::write(b.join("X.NEF"), b"other").unwrap();
-        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() } };
+        let it = Item { path: src.clone(), time: Some(0), profile: Some(("P & Q".into(), (5350, 10), [0.5, 1.0, 0.6])), steps: Steps { lens: true, auto: false, ..Default::default() }, aside: false };
         let d = transfer(&it, Mode::Move, &b, false).unwrap();
         assert_eq!(d, b.join("X_2.NEF"));
         assert_eq!((fs::read(&d).unwrap(), fs::read(b.join("X.NEF")).unwrap()), (b"new".to_vec(), b"other".to_vec()));
@@ -845,19 +865,29 @@ mod tests {
         assert!(x.contains("Rating=\"4\"") && x.contains("crs:Tint=\"+10\"") && !x.contains("+3") && x.contains("P &amp; Q"), "{x}");
         assert_eq!(x, xmp(Some(&x), "P & Q", (5350, 10), it.steps, None).map(|y| { assert_eq!((y.matches("crs:Tint").count(), y.matches("LensProfileEnable").count()), (1, 1)); x.clone() }).unwrap());
         // source = destination must not delete anything
-        let it = Item { path: d.clone(), time: None, profile: None, steps: Steps::default() };
+        let it = Item { path: d.clone(), time: None, profile: None, steps: Steps::default(), aside: false };
         assert_eq!(transfer(&it, Mode::Move, &b, false).unwrap(), d);
         assert!(d.exists() && b.join("X_2.xmp").exists());
+        // chart photos can go to a folder of their own
+        let it = Item { aside: true, ..it };
+        assert_eq!(transfer(&it, Mode::Copy, &b, false).unwrap(), b.join("Charts").join("X_2.NEF"));
     }
     #[test]
-    fn scenes_follow_the_last_chart() {
-        let p = |t: i64, c: Option<u32>| Photo { path: format!("{t}").into(), time: Some(t * 60), model: "k".into(), info: String::new(), thumb: None, chart: c, ev: None, warm: None, kelvin: None, error: None };
-        let v = [p(0, None), p(1, Some(1)), p(5, None), p(30, Some(1)), p(31, None), p(200, None)];
-        assert_eq!(assign(&v, 60), [None, Some(1), Some(1), Some(3), Some(3), None]);
-        let v = [p(0, None), p(1, None), p(5, Some(1)), p(6, None), p(200, None), p(201, None), p(300, None)];
-        assert_eq!(anchors(&v, 60), [2, 2, 2, 2, 4, 4, 6]);
-        // after a long pause the chart no longer applies
-        assert_eq!(anchors(&[p(0, None), p(90, Some(1)), p(91, None)], 60), [0, 1, 1]);
+    fn scenes_follow_the_nearest_chart() {
+        let sec = |t: i64, c: Option<u32>| Photo { path: format!("{t:06}").into(), time: Some(t), model: "k".into(), info: String::new(), thumb: None, chart: c, ev: None, warm: None, kelvin: None, error: None };
+        let p = |t: i64, c: Option<u32>| sec(t * 60, c);
+        // before and after the chart, but only within its validity
+        assert_eq!(anchors(&[p(0, None), p(12, None), p(15, Some(1)), p(20, None), p(26, None), p(27, None), p(50, None)], 10), [0, 2, 2, 2, 4, 4, 6]);
+        // photo first, chart right after it
+        assert_eq!(anchors(&[p(0, Some(1)), p(6, None), p(7, Some(1))], 10), [0, 2, 2]);
+        // several chart photos in a row are one scene, a photo in between separates them
+        assert_eq!(anchors(&[p(0, Some(1)), p(1, Some(1)), p(2, None), p(3, Some(1)), p(6, Some(1))], 10), [0, 0, 3, 3, 4]);
+        // a real walk: the border falls into the pause, not into a series of the same subject
+        let v = [sec(0, Some(3)), sec(109, None), sec(235, None), sec(309, None), sec(401, None), sec(409, None), sec(427, None), sec(495, None), sec(548, Some(3))];
+        assert_eq!(anchors(&v, 10), [0, 0, 8, 8, 8, 8, 8, 8, 8]);
+        // two cameras do not mix
+        let other = |t: i64| Photo { model: "m".into(), ..p(t, None) };
+        assert_eq!(anchors(&[p(0, Some(1)), other(1), p(2, None)], 10), [0, 1, 0]);
         // hint for different light: real values from daylight and lamp light series
         let l = |t: i64, ev: f64, warm: Option<f64>| Photo { ev: Some(ev), warm, ..p(t, None) };
         assert_eq!(other_light(&l(1, 4.9, Some(-0.21)), &l(0, 7.3, Some(-0.28))), None);

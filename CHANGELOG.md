@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 (2026-12-26)
+
+After the first real walk with the chart.
+
+- A chart photo now applies to photos shortly before and after it (10 minutes by default). Between two charts, the nearer one counts
+- Much smaller charts are found, by a second search at full resolution
+- A chart photo can be dragged onto a scene without a chart
+- Several charts in a scene: the one with the smallest ΔE is used, another can be chosen
+- Hint for chart photos with a high ΔE, usually caused by reflections
+- When copying or moving, chart photos can go to a subfolder or be left out
+
 ## 1.0.0 (2026-12-26)
 
 First public version.
