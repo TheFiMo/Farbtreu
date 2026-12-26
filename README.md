@@ -8,7 +8,7 @@
 
 ![The same photo before and after the correction](docs/images/before-after.jpg)
 
-*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone. Only the exposure was lowered by hand, by 0.3 stops, to keep the mood of the dusk.*
+*Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone, no color slider was touched. Only the exposure was lowered by hand, by 0.3 stops, to keep the mood of the dusk.*
 
 ## Why this exists
 
@@ -17,6 +17,8 @@ Correcting colors by hand takes time, and the result depends on the light, the s
 ## What it does
 
 Photograph the chart once per scene. Farbtreu finds it in your RAW files, measures it, works out which photos were taken in the same light, and writes white balance and a camera profile next to every photo. Lightroom Classic and Camera Raw pick them up on import. Your RAW files are never modified.
+
+**The whole workflow fits into one program of about 15 MB:** print the chart, calibrate it, sort the photos, correct the colors, transfer the files. No account, no subscription, no internet connection.
 
 ![Checking a chart in Farbtreu](docs/images/check.png)
 
@@ -76,16 +78,33 @@ The derivation, the white balance solver, the camera profile and the print compe
 
 ### Is a home-printed chart good enough?
 
-Surprisingly often, yes. A first comparison with a new ColorChecker Passport, side by side in the same photos, shows how much each step contributes. Every row is a correction calculated from one chart and tested on the 24 patches of the ColorChecker:
+Yes. A photo print and some plumber's tape **cut the color error of the camera JPEG in half**, from 8.2 to 4.0. That is about 70 % of the way to a genuine ColorChecker.
 
-| Where the color values of the chart come from | Mean error (ΔE2000) |
+This was tested with a new ColorChecker Passport, side by side in the same photos. Every row shows how far its 24 patches are from their true colors:
+
+| Correction | Mean error (ΔE2000) |
 |---|---|
+| None: JPEG straight from the camera, automatic white balance | 8.2 |
+| **Home-printed chart, color values from:** | |
 | Printer's ICC profile only | 5.0 |
 | **ICC profile + neutral gray reference** | **4.0** |
 | Color fan deck + neutral gray reference | 3.5 |
-| The ColorChecker itself, for comparison | 2.1 |
+| **For comparison:** | |
+| Standard camera profile, white balance set perfectly on the ColorChecker's gray patches | 2.8 |
+| The ColorChecker itself | 2.1 |
 
-**A good ICC profile and some white plumber's tape get you most of the way.** The gray reference is the step that matters most and costs next to nothing. The fan deck improves the numbers a little more, but in the photo at the top of this page the difference is only ΔE 0.6 on average, which is practically invisible. Without the gray reference, the same photo turns visibly yellower (ΔE 2.1).
+What do these numbers mean? As a rough guide, it depends on the color and the viewer:
+
+| ΔE2000 | What you see |
+|---|---|
+| below 1 | practically nothing |
+| 1 to 3 | a slight difference, hard to notice unless both versions are side by side |
+| 3 to 6 | visible side by side, rarely noticed in a single photo |
+| above 6 | increasingly obvious |
+
+**So a good ICC profile and a calibrated gray patch are probably all you need.** The gray reference costs next to nothing and brings the biggest single gain on the print. The fan deck improves the numbers a little more, but in the photo at the top of this page the difference is only ΔE 0.6 on average, which is practically invisible. Without the gray reference, the same photo turns visibly yellower (ΔE 2.1).
+
+**White balance does most of the work.** If you hit it perfectly, the standard camera profile was even better than the printed chart under this lamp. The hard part is hitting it, in every scene, without a neutral surface in the picture and without trusting your eyes. That is what the chart is for. Part of the JPEG's error is not a mistake either: the camera adds contrast and keeps some of the warm light on purpose.
 
 The largest remaining errors are strong yellows and oranges, which come out too saturated.
 

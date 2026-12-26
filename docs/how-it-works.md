@@ -174,7 +174,7 @@ The print file is 1748 × 1181 pixels at 300 dpi, with edges pre-sharpened becau
 A chart photo applies to photos of the same camera up to $`v`$ minutes before and after it, 10 by default. In practice the subject often comes first and the chart second, so both directions count equally. Between two charts at times $`t_A`$ and $`t_B`$, the border $`k`$ is placed where
 
 ```math
-k^{*} = \arg\min_{k}\; \sum_{n<k}(t_n - t_A) + \sum_{n\ge k}(t_B - t_n) - 2\,(t_k - t_{k-1})
+k^{*} = \arg\min_{k}\; \sum_{n \lt k}(t_n - t_A) + \sum_{n\ge k}(t_B - t_n) - 2\,(t_k - t_{k-1})
 ```
 
 The first two terms assign every photo to the nearer chart, the last one moves the border into a pause, so that a series of the same subject is not split. Photos outside the range of any chart stay uncorrected.
@@ -222,6 +222,18 @@ The last row is the floor for a 3×3 matrix with this camera in this light. It i
 |---|---|---|
 | ICC profile and calibrated gray patches | 0.6 | practically none |
 | ICC profile only | 2.1 | yellower |
+
+**Without a chart**, same photos, same patches, same brightness matching:
+
+| Correction | Mean ΔE2000 | Hue and chroma only |
+|---|---|---|
+| Camera JPEG, automatic white balance | 8.2 | 5.5 |
+| Camera JPEG, neutralized on the gray patches | 6.0 | 2.8 |
+| Standard camera profile, neutral point from the gray patches | 2.8 | 2.5 |
+| *Printed chart, fan deck values* | *3.5* | *3.3* |
+| *ColorChecker, fitted to itself* | *2.1* | *1.9* |
+
+“Hue and chroma only” sets the lightness of every patch to its true value and so leaves out the contrast curve of the camera. The standard profile was applied with its matrix and hue/saturation table for tungsten light, without its tone curve. Both neutralized rows use the gray patches of the ColorChecker itself, which is the best case and rarely available in practice. They show that the neutral point decides most of the result.
 
 **What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
 
