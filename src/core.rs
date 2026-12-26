@@ -743,7 +743,7 @@ pub struct Correction {
     /// White balance as temperature and tint, matching the color matrices of the camera's standard profile.
     /// None: there is no standard profile, so our own profile carries the white balance at TEMP/TINT.
     pub wb: Option<(u32, i32)>,
-    /// All self-printed charts in the photo.
+    /// All charts in the photo, a purchased one first.
     pub seen: Vec<u32>,
 }
 impl Correction {

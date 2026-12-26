@@ -31,7 +31,7 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 
 ## Install
 
-**Windows 10/11 (64-bit):** run `Farbtreu-1.3.3.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11 (64-bit):** run `Farbtreu-1.4.0.msi`. It installs for the current user and needs no administrator rights. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build the DMG with `bash build-dmg.sh`. The macOS version has not been tested on real hardware yet.
 
@@ -68,7 +68,7 @@ The derivation, the white balance solver, the camera profile and the print compe
 | White balance reference | White PTFE thread seal tape, folded into several layers |
 | Color reference | Printed color fan deck, photographed next to the first chart in daylight |
 
-**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better.
+**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better. Clean white [polystyrene foam](https://lists.apple.com/archives/colorsync-users/2015/Sep/msg00030.html) is a good second choice. Copy paper, white fabric and tissues often contain optical brighteners, which make them bluish in daylight, and the tint of white plastic is anyone's guess.
 
 **Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
 

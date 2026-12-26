@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 (2026-12-26)
+
+- Several charts in one photo: all charts found are listed, and you can choose which one gives the correction. The choice is remembered and can be undone
+- Calibrating next to a ColorChecker or SpyderCheckr: choose between the neutral reference and measuring all 24 patches. Fixed: this measurement could not be reached, and with several prints it used the most visible one instead of the selected one
+- “2 Photograph” lists what can serve as a neutral reference, and what to avoid
+- The window opens maximized, F11 switches to full screen
+
 ## 1.3.3 (2026-12-26)
 
 - The program icon is shown on the about page

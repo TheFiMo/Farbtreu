@@ -84,23 +84,26 @@ fn main() -> eframe::Result {
         }
     }
     let opt = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1320.0, 840.0]).with_min_inner_size([1040.0, 640.0]).with_icon(icon()).with_drag_and_drop(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1320.0, 840.0]).with_min_inner_size([1040.0, 640.0]).with_icon(icon()).with_drag_and_drop(true)
+            // test images need a known size
+            .with_maximized(std::env::var_os("FARBTREU_SHOT").is_none()),
         ..Default::default()
     };
     eframe::run_native("Farbtreu", opt, Box::new(move |cc| Ok(Box::new(App::new(cc, args.first().map(PathBuf::from))))))
 }
 
-/// Evaluation without a window: farbtreu --check FILE.NEF ...
-fn check(files: &[String]) {
+/// Evaluation without a window: farbtreu --check [--chart SERIAL] FILE.NEF ...
+fn check(args: &[String]) {
+    let (want, files) = match args { [a, n, rest @ ..] if a == "--chart" => (n.parse().ok(), rest), _ => (None, args) };
     let charts = chart::load_all().unwrap_or_default();
     for f in files {
         let t = std::time::Instant::now();
         let p = scene::scan(Path::new(f));
         let t1 = t.elapsed();
-        match scene::solve_chart(Path::new(f), &charts, None) {
+        match scene::solve_chart(Path::new(f), &charts, want) {
             Ok(c) => println!(
-                "{f}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} veil {:.3?} odd {:?} two lights {:.1} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
-                c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.veil, c.odd, c.two_lights, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
+                "{f}\n  Charts in the photo {:?}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} veil {:.3?} odd {:?} two lights {:.1} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
+                c.seen, c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.veil, c.odd, c.two_lights, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
             ),
             Err(e) => println!("{f}: {e}"),
         }
@@ -548,11 +551,63 @@ impl App {
     fn solve(&mut self, p: PathBuf) {
         self.solved.insert(p.clone(), None);
         self.sheets.retain(|k, _| k.0 != p);
+        let want = self.photos.iter().flatten().find(|f| f.path == p).and_then(|f| self.wanted(f));
         let (ep, charts) = (self.epoch, self.charts.clone());
         self.spawn(move |tx| {
-            let r = scene::solve_chart(&p, &charts, None);
+            let r = scene::solve_chart(&p, &charts, want);
             let _ = tx.send(Msg::Solved(ep, p, r));
         });
+    }
+    /// Entry in the manual assignments: which chart counts if a photo shows several
+    fn chart_key(p: &Photo) -> String {
+        format!("chart {}", scene::key(p))
+    }
+    fn wanted(&self, p: &Photo) -> Option<u32> {
+        self.manual.get(&Self::chart_key(p))?.as_ref()?.parse().ok()
+    }
+    /// Evaluates the photos again for which another chart was chosen since `old`
+    fn rechart(&mut self, old: &Manual) {
+        let changed: Vec<PathBuf> = self.photos.iter().flatten().filter(|p| { let k = Self::chart_key(p); old.get(&k) != self.manual.get(&k) }).map(|p| p.path.clone()).collect();
+        changed.into_iter().for_each(|p| self.solve(p));
+    }
+    /// If the chart photo behind photo `i` shows several charts: which one counts
+    fn chart_choice(&mut self, ui: &mut Ui, i: usize) {
+        let Some(shot) = self.link[i].as_ref().map(|l| self.chart_of(l).clone()) else { return };
+        let Some(key) = self.photos.iter().flatten().find(|p| p.path == shot).map(Self::chart_key) else { return };
+        let by_hand = self.manual.contains_key(&key);
+        let (seen, now) = match self.solved.get(&shot) {
+            Some(Some(Ok(c))) if c.seen.len() > 1 => (c.seen.clone(), Some((c.serial, c.mean()))),
+            Some(Some(Err(_))) if by_hand => (vec![], None),
+            _ => return,
+        };
+        let mut pick: Option<Option<u32>> = None;
+        ui.add_space(4.0);
+        if !seen.is_empty() {
+            ui.label(format!("{} charts in {}:", seen.len(), Self::stem(&shot))).on_hover_text("One of them gives the correction. Without a choice it is the purchased chart, otherwise the calibrated print with the highest number.");
+        }
+        for s in seen {
+            let on = now.is_some_and(|n| n.0 == s);
+            let known = self.charts.iter().find(|c| c.serial == s);
+            let state = match known {
+                _ if on => format!("   ΔE {}   in use", num(now.map_or(0.0, |n| n.1), 1)),
+                None => "   not in your library".into(),
+                Some(c) if c.gray.is_empty() => "   not calibrated".into(),
+                Some(_) => String::new(),
+            };
+            if ui.add_enabled_ui(known.is_some(), |ui| ui.selectable_label(on, format!("{}{state}", chart_title(s)))).inner.on_hover_text("Click to use this chart").clicked() && !on {
+                pick = Some(Some(s));
+            }
+        }
+        if by_hand && ui.link("Choose the chart automatically").clicked() {
+            pick = Some(None);
+        }
+        if let Some(s) = pick {
+            self.change(|m| match s {
+                Some(s) => { m.insert(key, Some(s.to_string())); }
+                None => { m.remove(&key); }
+            });
+            self.status = s.map_or("Chart chosen automatically".into(), |s| format!("{} now counts in {}", chart_title(s), Self::stem(&shot)));
+        }
     }
     fn relink(&mut self) {
         let known: Vec<usize> = (0..self.photos.len()).filter(|&i| self.photos[i].is_some()).collect();
@@ -787,7 +842,8 @@ impl App {
     }
     fn take_back(&mut self) {
         if let Some(m) = self.undo.pop() {
-            self.manual = m;
+            let old = std::mem::replace(&mut self.manual, m);
+            self.rechart(&old);
             self.relink();
             self.status = "Last change undone".into();
             self.save_manual();
@@ -837,6 +893,7 @@ impl App {
         let old = self.manual.clone();
         f(&mut self.manual);
         if self.manual != old {
+            self.rechart(&old);
             self.undo.push(old);
             self.save_manual();
         }
@@ -899,10 +956,11 @@ impl App {
                         let t = self.tex(&format!("t{ep}-{i}"), &t);
                         self.thumbs.insert(i, t);
                     }
-                    if p.chart.is_some() {
-                        self.solve(p.path.clone());
-                    }
+                    let found = p.chart.map(|_| p.path.clone());
                     self.photos[i] = Some(*p);
+                    if let Some(p) = found {
+                        self.solve(p);
+                    }
                     relink = true;
                 }
                 Msg::Solved(ep, p, r) if ep == self.epoch => {
@@ -1614,11 +1672,12 @@ impl App {
             if self.corr(i).is_some_and(|c| c.mean() >= POOR) {
                 ui.colored_label(WARN, "High ΔE at the chart").on_hover_text("Probably reflections, shadows or mixed light on the chart. If a neighboring scene had the same light, its chart may be the better choice: press its number.");
             }
-            // several charts: the best one counts, another can be chosen
+            self.chart_choice(ui, i);
+            // several chart photos: the best one counts, another can be chosen
             let pool: Vec<(usize, String, Option<f64>, bool)> = link.as_ref().map_or(vec![], |l| self.pool(l)).into_iter().filter_map(|q| Some((self.paths.iter().position(|x| *x == q.path)?, Self::stem(&q.path), self.chart_error(&q.path), self.manual.contains_key(&Self::use_key(q))))).collect();
             if pool.len() > 1 {
                 ui.add_space(4.0);
-                ui.label(format!("{} charts in this scene:", pool.len())).on_hover_text("Farbtreu uses the one with the smallest ΔE. They are not averaged, because a reflection on one chart would spoil the result.");
+                ui.label(format!("{} chart photos in this scene:", pool.len())).on_hover_text("Farbtreu uses the one with the smallest ΔE. They are not averaged, because a reflection on one chart would spoil the result.");
                 for (k, name, e, _) in &pool {
                     let t = format!("{name}   {}{}", e.map_or("not evaluated".into(), |e| format!("ΔE {}", num(e, 1))), if j == Some(*k) { "   in use" } else { "" });
                     if ui.selectable_label(j == Some(*k), t).on_hover_text("Click to use this chart for the scene").clicked() {
@@ -2516,6 +2575,7 @@ impl App {
                 }
                 look = ui.button("View color fit").clicked();
             }
+            self.chart_choice(ui, i);
             if self.photos[i].as_ref().is_some_and(|p| p.chart.is_none()) {
                 match self.solved.get(&self.paths[i]) {
                     None => {
@@ -2786,7 +2846,7 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 58.0), egui::Sense::click());
                 let p = ui.painter_at(rect);
                 p.rect_filled(rect, 8.0, if on { Color32::from_rgb(52, 86, 136) } else if resp.hovered() { Color32::from_gray(52) } else { CARD });
-                p.text(rect.min + egui::vec2(12.0, 10.0), egui::Align2::LEFT_TOP, if c.serial == chart::PASSPORT { "ColorChecker".into() } else { label(c.serial) }, egui::FontId::proportional(15.0), Color32::WHITE);
+                p.text(rect.min + egui::vec2(12.0, 10.0), egui::Align2::LEFT_TOP, chart_title(c.serial), egui::FontId::proportional(15.0), Color32::WHITE);
                 p.text(egui::pos2(rect.right() - 12.0, rect.top() + 12.0), egui::Align2::RIGHT_TOP, if pass { "24 patches".into() } else { c.created.clone() }, egui::FontId::proportional(12.0), if on { Color32::from_gray(210) } else { DIM });
                 p.text(rect.min + egui::vec2(12.0, 33.0), egui::Align2::LEFT_TOP, state, egui::FontId::proportional(12.0), if c.gray.is_empty() { WARN } else if on { Color32::from_gray(225) } else { DIM });
                 if resp.on_hover_text(&c.name).clicked() && !on {
@@ -2859,8 +2919,29 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 });
                 ui.add_space(6.0);
             }
-            ui.set_max_width(260.0);
-            pick = primary(ui, true, "Open calibration photo …");
+            ui.scope(|ui| {
+                ui.set_max_width(260.0);
+                pick = primary(ui, true, "Open calibration photo …");
+            });
+            ui.add_space(16.0);
+            card(ui, |ui| {
+                head(ui, "What can serve as the neutral reference?", HELP_WHITE);
+                ui.add_space(4.0);
+                egui::Grid::new("whites").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                    for (what, rate, why) in WHITES {
+                        ui.vertical(|ui| {
+                            ui.set_width(210.0);
+                            ui.strong(what);
+                            ui.label(RichText::new(rate).color(if rate == "Avoid" { WARN } else { ACCENT }));
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(360.0);
+                            ui.label(why);
+                        });
+                        ui.end_row();
+                    }
+                });
+            });
         });
         if pick {
             self.shop_pick();
@@ -2885,21 +2966,23 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
         match &self.shop_corr {
             None => { ui.weak("Looking for the chart …"); return; }
             Some(Err(e)) => { ui.colored_label(WARN, e); }
-            Some(Ok(k)) if chart::is_factory(k.serial) => {
-                ui.label(format!("{} detected. It will be used to measure all 24 patches of your own chart.", if k.serial == chart::PASSPORT { "ColorChecker" } else { "SpyderCheckr" }));
-                if ui.add_enabled(!self.shop_busy, egui::Button::new("Measure all patches")).clicked() {
-                    let charts = self.charts.clone();
-                    self.shop_busy = true;
-                    self.spawn(move |tx| {
-                        let _ = tx.send(Msg::Calibrated(scene::remeasure(&p, &charts).map(Box::new)));
-                    });
-                }
-            }
             Some(Ok(k)) => {
                 let known = self.charts.iter().any(|c| c.serial == k.serial && !c.gray.is_empty());
                 ui.colored_label(ACCENT, format!("{} detected. Now click the middle of the neutral gray reference.{}", label(k.serial), if known { " The existing calibration will be replaced." } else { "" }));
                 if k.seen.len() > 1 {
-                    ui.weak(format!("The photo shows {}. {} will be calibrated, choose another in the list on the left.", k.seen.iter().map(|s| label(*s)).collect::<Vec<_>>().join(" and "), label(k.serial)));
+                    ui.weak(format!("The photo shows {}. {} will be calibrated, choose another in the list on the left.", k.seen.iter().map(|s| chart_title(*s)).collect::<Vec<_>>().join(", "), label(k.serial)));
+                }
+                if let Some(f) = k.seen.iter().copied().find(|s| chart::is_factory(*s)) {
+                    let serial = k.serial;
+                    let b = ui.add_enabled(!self.shop_busy, egui::Button::new(format!("Or measure all 24 patches of {} against the {}", label(serial), chart_title(f))));
+                    if b.on_hover_text("Replaces color values and gray calibration of this chart. Take the photo in even daylight: under a lamp, printed and purchased colors shift differently.").clicked() {
+                        let (charts, p) = (self.charts.clone(), p.clone());
+                        self.shop_busy = true;
+                        self.status = "Measuring …".into();
+                        self.spawn(move |tx| {
+                            let _ = tx.send(Msg::Calibrated(scene::remeasure(&p, &charts, serial).map(Box::new)));
+                        });
+                    }
                 }
                 if let Some(t) = &self.shop_tex {
                     let (a, s) = (ui.available_size(), t.size_vec2());
@@ -3304,6 +3387,9 @@ fn primary(ui: &mut Ui, on: bool, t: &str) -> bool {
     ui.add_enabled_ui(on, |ui| ui.add_sized([ui.available_width(), 36.0], b)).inner.clicked()
 }
 /// Number with a fixed number of decimals
+fn chart_title(serial: u32) -> String {
+    if serial == chart::PASSPORT { "ColorChecker".into() } else { label(serial) }
+}
 fn num(v: f64, n: usize) -> String {
     format!("{v:.n$}")
 }
@@ -3366,11 +3452,20 @@ const SHOOT: [(&str, &str); 5] = [
     ("Shoot RAW", "Straight from above. The chart fills about half the width of the frame, all corner markers are visible."),
     ("Expose carefully", "Neither the white patch nor the neutral gray reference may clip."),
 ];
+/// Neutral references: what, how good, why
+const WHITES: [(&str, &str, &str); 5] = [
+    ("White balance or gray card", "Best", "Made for this purpose. The large white target of a ColorChecker Passport works too."),
+    ("White PTFE thread seal tape", "Very good", "Plumber's tape. Reflects all colors almost equally. Fold it until nothing shows through, at least as wide as a patch."),
+    ("White polystyrene foam", "Good", "A clean, unprinted piece of packaging or a new foam cup. Almost as neutral as PTFE."),
+    ("White plastic, e.g. an earbud case", "Only if nothing else is there", "Looks neutral, but the tint is unknown: the white pigment swallows some violet, some plastics are tinted bluish and old ones turn yellow. Gloss adds reflections."),
+    ("Copy paper, white fabric, tissues", "Avoid", "Often contain optical brighteners. They glow bluish in daylight, and the photos then turn out too yellow."),
+];
+const HELP_WHITE: &str = "It does not have to be bright white, but it must reflect red, green and blue equally. The eye cannot judge that, it adapts.\n\nTo test a candidate, photograph it next to a reference you trust, in daylight, and compare both with the eyedropper of your raw editor. Similar temperature and tint mean it is suitable.\n\nThe calibration carries over to every later photo with this chart, so the better reference is worth the effort.";
 const HELP_LIST: &str = "Every print has its own number. It is printed on the chart and encoded in the markers. That is how Farbtreu finds the right calibration in every photo.\n\nFor normal use, one calibrated chart is enough.";
 const HELP_SYNC: &str = "Farbtreu backs up your library to the chosen folder, ideally in the cloud: charts with their calibration, calibration photos, camera profiles and the settings of this computer. This happens at start-up, after every calibration and after every transfer. Your other photos are not included.\n\nChoose the same folder on another computer and Farbtreu fetches charts, calibration photos and camera profiles from there. If two versions differ, the newer one wins. Nothing is deleted in the backup.\n\n“Move …” moves the folder with everything in it. If you moved it yourself, Farbtreu looks for it nearby and suggests what it finds.";
 const HELP_PRINT: &str = "1. Choose the ICC profile for your printer and paper. You get it from the printer or paper manufacturer.\n2. Under “Compensate color cast using”, choose a calibrated chart. Its measured color cast is compensated in advance. For the first print, choose “no compensation”.\n3. Print at actual size, without color enhancement in the driver.\n\nThe chart then appears in the list automatically.";
 const HELP_REF: &str = "The neutral gray reference is the yardstick: a surface that reflects all colors of light equally. Every chart is measured against it, not against another chart. That is why a chart may have a color cast of its own, as long as it is known.\n\nA gray card from the same printer is not suitable, it may have the same color cast. White PTFE thread seal tape, folded several times, works as a substitute.";
-const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nIf a ColorChecker Passport lies next to the chart, all 24 patches are measured instead.";
+const HELP_CAL: &str = "Farbtreu compares every gray patch with the surface you clicked and stores the deviation. From then on it is removed in every photo, and you no longer need the neutral gray reference.\n\nIf a ColorChecker or SpyderCheckr lies next to the chart, all 24 patches can be measured against it instead.";
 const FIELDS: [(&str, &str); 6] = [
     ("Rows A and B", "Everyday colors: skin, sky, foliage, blossoms, plus strong mixed colors. They show how the camera renders typical subjects."),
     ("Row C", "The primaries blue, green, red and their opposites yellow, magenta, cyan. Camera errors show most clearly in these strong colors."),
@@ -3397,6 +3492,10 @@ impl eframe::App for App {
             return;
         }
         self.receive();
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
+        }
         let drop: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !drop.is_empty() {
             if let (Tab::Charts, Some(p)) = (self.tab, drop.iter().find(|p| scene::is_raw(p))) {

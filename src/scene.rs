@@ -158,7 +158,8 @@ fn scan_chart(im: &image::DynamicImage) -> Option<u32> {
 }
 
 /// Full evaluation of the chart photo from the RAW data.
-/// `want`: use this chart if there are several in the photo. Otherwise the most recent calibrated one.
+/// `want`: use this chart if there are several in the photo. If it is not visible, another one of the same kind counts.
+/// Without a wish it is the purchased one, otherwise the most recent calibrated one.
 pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<Correction, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let half = load_half(&bytes)?;
@@ -167,8 +168,9 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
     if own.is_empty() && pass.is_none() {
         own = find_charts(&Gray::full(&bytes)?).into_iter().map(Found::halved).collect();
     }
-    let seen: Vec<u32> = own.iter().map(|f| f.serial).collect();
-    let f = pass.or_else(|| pick(own, charts, want)).ok_or(NOT_FOUND)?;
+    own.sort_by_key(|f| f.serial);
+    let seen: Vec<u32> = pass.iter().chain(&own).map(|f| f.serial).collect();
+    let f = if want.is_some_and(|w| !crate::chart::is_factory(w)) && !own.is_empty() { pick(own, charts, want) } else { pass.or_else(|| pick(own, charts, want)) }.ok_or(NOT_FOUND)?;
     let chart = charts.iter().find(|c| c.serial == f.serial).ok_or(format!("No calibration data for chart {}", crate::chart::label(f.serial)))?;
     let mut c = correction(&measure(&half, &f)?, chart, &half.model)?;
     c.sheet = Some(std::sync::Arc::new(sheet(&half, &f, &c)));
@@ -201,12 +203,12 @@ const NOT_FOUND: &str = "Chart not found in the RAW file (move closer, do not co
 fn load(path: &Path) -> Result<Half, String> {
     load_half(&fs::read(path).map_err(|e| e.to_string())?)
 }
-/// Measures a self-printed chart against a purchased one next to it in the same photo. Hue and saturation come from the
+/// Measures the self-printed chart `serial` against a purchased one next to it in the same photo. Hue and saturation come from the
 /// measurement, the overall lightness from the previous reference (the light is never equally bright everywhere).
-pub fn remeasure(path: &Path, charts: &[Chart]) -> Result<Chart, String> {
+pub fn remeasure(path: &Path, charts: &[Chart], serial: u32) -> Result<Chart, String> {
     let b = load(path)?;
     let p = find_factory(&b).ok_or("ColorChecker or SpyderCheckr not found")?;
-    let f = find_chart(&Gray::from_half(&b)).ok_or("Self-printed chart not found: both must be in the same photo")?;
+    let f = find_charts(&Gray::from_half(&b)).into_iter().find(|f| f.serial == serial).ok_or("Self-printed chart not found: both must be in the same photo")?;
     let known = crate::chart::factory().into_iter().find(|c| c.serial == p.serial).ok_or(NOT_FOUND)?;
     let k = correction(&measure(&b, &p)?, &known, &b.model)?;
     let m = measure(&b, &f)?;
