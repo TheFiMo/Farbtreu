@@ -102,8 +102,8 @@ fn check(args: &[String]) {
         let t1 = t.elapsed();
         match scene::solve_chart(Path::new(f), &charts, want) {
             Ok(c) => println!(
-                "{f}\n  Charts in the photo {:?}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} veil {:.3?} odd {:?} two lights {:.1} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
-                c.seen, c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.veil, c.odd, c.two_lights, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
+                "{f}\n  Charts in the photo {:?}, outlines {:.3?}\n  White balance {:?} eyedropper {:?}\n  {} {} preview chart {:?} | dE {:.2} max {:.2} LOO {:.2} veil {:.3?} odd {:?} two lights {:.1} light {:.0} % gray spread {:?}\n  neutral {:.4?}\n  matrix {:.4?}\n  profile name {} / {}\n  scan {t1:.0?}, total {:.0?}",
+                c.seen, c.frames, c.wb, c.pick, label(c.serial), c.camera, p.chart, c.mean(), c.max(), c.loo, c.veil, c.odd, c.two_lights, c.light.unwrap_or(0.0) * 100.0, c.gray_spread, c.neutral, c.matrix, scene::profile_name(&p, c.serial, scene::Steps::default()), scene::adobe_model(&c.camera), t.elapsed()
             ),
             Err(e) => println!("{f}: {e}"),
         }
@@ -513,7 +513,7 @@ impl App {
         a
     }
     fn next_serial(&self) -> u32 {
-        (1..=chart::MAX_SERIAL).find(|s| self.charts.iter().all(|c| c.serial != *s)).unwrap_or(chart::MAX_SERIAL)
+        chart::next_serial(&self.charts.iter().map(|c| c.serial).collect::<Vec<_>>(), &chart::retired())
     }
     fn spawn(&self, f: impl FnOnce(&Sender<Msg>) + Send + 'static) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
@@ -1294,7 +1294,7 @@ impl App {
         (self.serial, self.rendered, self.render_asked, self.confirm) = (self.next_serial(), None, false, false);
         let again: Vec<PathBuf> = self.solved.keys().cloned().collect();
         again.into_iter().for_each(|p| self.solve(p));
-        self.status = format!("{} deleted, the number is free again", label(serial));
+        self.status = format!("{} deleted, its number stays reserved", label(serial));
         self.start_sync();
     }
     fn keep_chart(&mut self, c: Chart, pre: &str) -> String {
@@ -1624,6 +1624,9 @@ impl App {
             }
             if let Some(id) = self.shown[0].as_ref().filter(|_| !self.loading).map(|x| x.1.id()).or(self.thumbs.get(&i).map(|t| t.id())) {
                 ui.painter().image(id, r, UV, Color32::WHITE);
+                if let Some(Some(Ok(c))) = self.solved.get(&self.paths[i]) {
+                    mark_charts(ui, r, c, &[(c.serial, "in use")]);
+                }
             }
         });
     }
@@ -2941,7 +2944,7 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                 if self.delete == Some(c.serial) {
                     card(ui, |ui| {
                         ui.colored_label(WARN, format!("Delete {}?", label(c.serial)));
-                        note(ui, "The number becomes free again. Discard the print, so that it is not mistaken for the next one. Calibration and photo move to the folder “deleted” in your library.");
+                        note(ui, "The number stays reserved, so that the old print is not mistaken for a new one. Calibration and photo move to the folder “deleted” in your library.");
                         ui.horizontal(|ui| {
                             if ui.add_enabled(!self.shop_busy, egui::Button::new("Yes, delete")).clicked() {
                                 gone = self.delete;
@@ -3127,6 +3130,8 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
                     let (a, s) = (ui.available_size(), t.size_vec2());
                     let r = ui.add(egui::Image::new((t.id(), s * (a.x / s.x).min(a.y / s.y))).sense(if self.gauge == Gauge::Gray { egui::Sense::click() } else { egui::Sense::hover() }));
                     let r = if self.gauge == Gauge::Gray { r.on_hover_cursor(egui::CursorIcon::Crosshair) } else { r };
+                    let other = target.filter(|_| self.gauge == Gauge::Colors).map(|f| (f, "reference"));
+                    mark_charts(ui, r.rect, k, &[Some((k.serial, "will be calibrated")), other].into_iter().flatten().collect::<Vec<_>>());
                     if let (true, false, Some(q)) = (r.clicked(), self.shop_busy, r.interact_pointer_pos()) {
                         let h = (q - r.rect.min) / r.rect.size();
                         let (charts, serial) = (self.charts.clone(), k.serial);
@@ -3144,12 +3149,15 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
     fn shop_strip(&mut self, ui: &mut Ui, serial: u32) {
         let Some(p) = self.shop_photo.clone() else { return };
         let gauge = chart::gauge_photo(serial);
-        let own = gauge.as_ref() == Some(&p);
+        let own = gauge.as_ref().is_some_and(|g| chart::is_gauge(&p, g));
         let (mut pick, mut back) = (false, false);
         ui.horizontal(|ui| {
             if let Some(t) = &self.shop_tex {
                 let s = t.size_vec2();
                 let r = ui.add(egui::Image::new((t.id(), s * (130.0 / s.y))).corner_radius(6.0).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if let Some(Ok(k)) = &self.shop_corr {
+                    mark_charts(ui, r.rect, k, &[(k.serial, "")]);
+                }
                 if r.on_hover_text(if self.shop_big { "Show color fit" } else { "Show photo large" }).clicked() {
                     self.shop_big = !self.shop_big;
                 }
@@ -3224,7 +3232,11 @@ note(ui, "Switch off color corrections in the printer driver, the profile has al
         self.shop_strip(ui, c.serial);
         if let (true, Some(t)) = (self.shop_big, &self.shop_tex) {
             let (a, s) = (ui.available_size(), t.size_vec2());
-            if ui.add(egui::Image::new((t.id(), s * (a.x / s.x).min(a.y / s.y))).sense(egui::Sense::click())).clicked() {
+            let r = ui.add(egui::Image::new((t.id(), s * (a.x / s.x).min(a.y / s.y))).sense(egui::Sense::click()));
+            if let Some(Ok(k)) = &self.shop_corr {
+                mark_charts(ui, r.rect, k, &[(k.serial, "in use")]);
+            }
+            if r.clicked() {
                 self.shop_big = false;
             }
             return;
@@ -3527,6 +3539,29 @@ fn primary(ui: &mut Ui, on: bool, t: &str) -> bool {
     ui.add_enabled_ui(on, |ui| ui.add_sized([ui.available_width(), 36.0], b)).inner.clicked()
 }
 /// Number with a fixed number of decimals
+/// Outlines charts in the photo shown at `r`, with name and purpose. Small photos get the outline only.
+fn mark_charts(ui: &Ui, r: egui::Rect, c: &Correction, which: &[(u32, &str)]) {
+    let (p, small) = (ui.painter_at(r), r.height() < 250.0);
+    for &(serial, what) in which {
+        let Some((_, q)) = c.frames.iter().find(|f| f.0 == serial) else { continue };
+        let v = q.map(|a| r.min + r.size() * egui::vec2(a[0] as f32, a[1] as f32));
+        // a little wider than the chart: the camera removes lens distortion from its preview, the corners come from the RAW data
+        let mid = v.iter().fold(egui::Vec2::ZERO, |s, a| s + a.to_vec2()) / 4.0;
+        let v = v.map(|a| (mid + (a.to_vec2() - mid) * 1.12).to_pos2());
+        let all = egui::Rect::from_points(&v);
+        for (w, col) in [(if small { 3.0f32 } else { 5.0 }, Color32::from_black_alpha(170)), (if small { 1.5 } else { 2.5 }, ACCENT)] {
+            p.add(egui::Shape::closed_line(v.to_vec(), egui::Stroke::new(w, col)));
+        }
+        if small {
+            continue;
+        }
+        let g = p.layout_no_wrap(format!("{}  ·  {what}", chart_title(serial)), font(13.0), Color32::WHITE);
+        let size = g.size() + egui::vec2(12.0, 6.0);
+        let at = egui::pos2(all.left(), (all.top() - size.y - 4.0).max(r.top()));
+        p.rect_filled(egui::Rect::from_min_size(at, size), 4.0, Color32::from_black_alpha(190));
+        p.galley(at + egui::vec2(6.0, 3.0), g, Color32::WHITE);
+    }
+}
 fn chart_title(serial: u32) -> String {
     if serial == chart::PASSPORT { "ColorChecker".into() } else { label(serial) }
 }
@@ -3966,6 +4001,13 @@ fn style(ctx: &egui::Context) {
 mod tests {
     use super::*;
     /// Runs only with its own FARBTREU_HOME, so that real calibrations are never touched.
+    #[test]
+    fn numbers_of_deleted_charts_stay_reserved() {
+        assert_eq!(chart::next_serial(&[0, 2, 3, 5], &[1, 4]), 6);
+        assert_eq!(chart::next_serial(&[], &[]), 1);
+        let all: Vec<u32> = (1..=chart::MAX_SERIAL).collect();
+        assert_eq!(chart::next_serial(&all[1..], &[1]), 1);
+    }
     #[test]
     fn sync_keeps_the_newer_file_and_a_backup() {
         if std::env::var_os("FARBTREU_HOME").is_none() {

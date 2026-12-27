@@ -170,11 +170,13 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
     }
     own.sort_by_key(|f| f.serial);
     let seen: Vec<u32> = pass.iter().chain(&own).map(|f| f.serial).collect();
+    let frames = pass.iter().chain(&own).map(|f| (f.serial, outline(f, &half))).collect();
     let f = if want.is_some_and(|w| !crate::chart::is_factory(w)) && !own.is_empty() { pick(own, charts, want) } else { pass.or_else(|| pick(own, charts, want)) }.ok_or(NOT_FOUND)?;
     let chart = charts.iter().find(|c| c.serial == f.serial).ok_or(format!("No calibration data for chart {}", crate::chart::label(f.serial)))?;
     let mut c = correction(&measure(&half, &f)?, chart, &half.model)?;
     c.sheet = Some(std::sync::Arc::new(sheet(&half, &f, &c)));
     c.seen = seen;
+    c.frames = frames;
     let std = adobe_profile(&c.camera).and_then(|p| fs::read(p).ok());
     c.wb = std.as_ref().and_then(|b| white_balance(b, c.neutral));
     c.pick = chart.neutral_field().and_then(|(i, _)| {
@@ -183,6 +185,19 @@ pub fn solve_chart(path: &Path, charts: &[Chart], want: Option<u32>) -> Result<C
         Some((format!("{} {}", p.id, p.name), white_balance(std.as_ref()?, [n[0] * g[0], n[1], n[2] * g[1]])?))
     });
     Ok(c)
+}
+/// Corners of the chart in the upright photo. A self-printed one has two halves, the outline goes around both.
+fn outline(f: &Found, b: &Half) -> [[f64; 2]; 4] {
+    let (w, h) = (crate::chart::B as f64, crate::chart::H as f64);
+    let (right, [x0, y0, x1, y1]) = if crate::chart::is_factory(f.serial) { (0, [-0.75, -0.75, 5.75, 3.75]) } else { (1, [0.0, 0.0, w, h]) };
+    // sensor -> upright is the opposite turn of `on_sensor`
+    let back = match b.orient { 6 => 8, 8 => 6, o => o };
+    let place = |k: usize, x: f64, y: f64| {
+        let q = crate::core::project(&f.hs[k], [x, y]);
+        let (u, v) = on_sensor(back, (q[0] + 0.5) / b.w as f64, (q[1] + 0.5) / b.h as f64);
+        [u, v]
+    };
+    [place(0, x0, y0), place(right, x1, y0), place(right, x1, y1), place(0, x0, y1)]
 }
 pub fn raw_values(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
@@ -1020,6 +1035,21 @@ mod tests {
         let g = crate::chart::render(2, "t", "", icc, Some(&base), true, false).unwrap();
         println!("Gray card {:?} device {:?}", g.expect, g.rgb.get_pixel(800, 500));
         assert!(g.expect[0].2[1].hypot(g.expect[0].2[2]) < 1.0);
+    }
+    /// The outline follows the turn of the camera: a point on the sensor ends up where `upright` shows it.
+    #[test]
+    fn outline_follows_the_orientation() {
+        for o in 1..=8u16 {
+            let mut im = image::RgbImage::new(60, 40);
+            im.put_pixel(12, 30, image::Rgb([255; 3]));
+            let up = upright(im.into(), o).to_rgb8();
+            let (x, y, _) = up.enumerate_pixels().find(|p| p.2.0[0] == 255).unwrap();
+            let one = [[1.0, 0.0, 12.0], [0.0, 1.0, 30.0], [0.0, 0.0, 1.0]];
+            let b = Half { w: 60, h: 40, px: vec![], orient: o, model: String::new() };
+            let q = outline(&Found { serial: 7, hs: [one, one], markers: 0 }, &b)[0];
+            let e = [(f64::from(x) + 0.5) / f64::from(up.width()), (f64::from(y) + 0.5) / f64::from(up.height())];
+            assert!((q[0] - e[0]).abs() < 1e-9 && (q[1] - e[1]).abs() < 1e-9, "orientation {o}: {q:?} {e:?}");
+        }
     }
     /// Synthetic Passport photo: tilted, noisy, in camera colors, on a patterned table, in four rotations.
     #[test]

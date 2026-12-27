@@ -745,7 +745,11 @@ pub struct Correction {
     pub wb: Option<(u32, i32)>,
     /// All charts in the photo, a purchased one first.
     pub seen: Vec<u32>,
+    /// Outlines of these charts in the upright photo, 0 to 1
+    pub frames: Vec<Frame>,
 }
+/// A chart in the photo: serial number and its corners, 0 to 1 of width and height.
+pub type Frame = (u32, [[f64; 2]; 4]);
 impl Correction {
     pub fn mean(&self) -> f64 {
         let v: Vec<f64> = self.de.iter().zip(&self.ok).filter(|x| *x.1).map(|x| *x.0).collect();
@@ -973,6 +977,7 @@ pub fn correction(m: &Measured, chart: &Chart, camera: &str) -> Result<Correctio
         sheet: None,
         wb: None,
         seen: vec![],
+        frames: vec![],
     })
 }
 

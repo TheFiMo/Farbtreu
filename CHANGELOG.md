@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 (2026-12-27)
+
+- The chart in use is outlined in the photo, under Photos as well as when calibrating and checking. This also shows which one counts if there are two ColorCheckers
+- The note that a small ΔE is no proof on the calibration photo also appears if the original photo on the memory card is open
+- Numbers of deleted charts are no longer given to the next print
+
 ## 1.6.1 (2026-12-27)
 
 - Shorter text on the About page

@@ -74,7 +74,7 @@ A slim folding case for the 3D printer protects the chart in your camera bag. Th
 
 ## Install
 
-**Windows 10/11:** download `Farbtreu-1.6.1.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. No administrator rights needed. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11:** download `Farbtreu-1.7.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. No administrator rights needed. The installer is not code-signed, so Windows may show a warning.
 
 **macOS 11 or later:** build it with `bash build-dmg.sh`.
 

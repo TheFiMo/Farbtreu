@@ -167,6 +167,11 @@ pub fn photo_name(p: &Path) -> String {
         _ => n,
     }
 }
+/// Is `p` the calibration photo of this chart, or the original it was copied from?
+pub fn is_gauge(p: &Path, gauge: &Path) -> bool {
+    let size = |f: &Path| std::fs::metadata(f).map(|m| m.len()).ok();
+    p == gauge || (photo_name(p) == photo_name(gauge) && size(p).is_some() && size(p) == size(gauge))
+}
 /// Keeps the calibration photo on this computer. The copy from this chart's previous calibration is replaced.
 pub fn keep_photo(serial: u32, from: &Path) -> Result<(), String> {
     let (dir, old) = (home().join("calibration-photos"), gauge_photo(serial));
@@ -305,7 +310,7 @@ fn bury(n: u32, charts: &Path, photos: &Path, to: &Path, t: std::time::SystemTim
     }
     Ok(true)
 }
-/// Deletes a chart from the library. Its files stay in the folder "deleted", the number is free again.
+/// Deletes a chart from the library. Its files stay in the folder "deleted", the number stays reserved.
 pub fn delete(serial: u32) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let io = |e: std::io::Error| format!("Delete: {e}");
@@ -321,6 +326,18 @@ pub fn delete(serial: u32) -> Result<(), String> {
         std::fs::File::options().write(true).open(deleted().join(format!("{} {stamp}.json", label(serial)))).and_then(|f| f.set_modified(now)).map_err(io)?;
     }
     Ok(())
+}
+/// Numbers of deleted charts. Their prints and photos may still be around.
+pub fn retired() -> Vec<u32> {
+    let mut v: Vec<u32> = entries(&deleted()).filter(|p| p.extension().is_some_and(|e| e == "json")).filter_map(|p| p.file_stem()?.to_str()?.split_once(' ')?.0.strip_prefix("FT-")?.parse().ok()).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+/// Number for the next print: the lowest one never used. Only when all are used up, that of a deleted chart.
+pub fn next_serial(used: &[u32], retired: &[u32]) -> u32 {
+    let free = |also: &[u32]| (1..=MAX_SERIAL).find(|s| !used.contains(s) && !also.contains(s));
+    free(retired).or_else(|| free(&[])).unwrap_or(MAX_SERIAL)
 }
 /// Exchanges the deletions with the backup and carries them out on both sides.
 fn sync_deleted(there: &Path) -> std::io::Result<()> {
