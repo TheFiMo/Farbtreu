@@ -296,6 +296,21 @@ The standard profile is too dull, the printed charts are too vivid, mostly in ye
 
 The median of the ten surfaces is 5.3. All of them make the photo too blue, because the surfaces are slightly warm or lit by the lamps. The chart correction is the reference here, not an absolute truth. How accurate it is was measured with the ColorChecker, see above. The images are simulated with the same tone curve for all versions, not exported from Lightroom.
 
+### All methods in one photo
+
+![The same photo with six corrections, from the camera JPEG to a chart calibrated with a ColorChecker](images/comparison.jpg)
+
+| Correction | Distance (mean ΔE2000) |
+|---|---|
+| 1 Camera JPEG, automatic white balance | 10.6 |
+| 2 White balance clicked on the white gable wall, standard camera profile | 4.8 |
+| 3 Chart, printer profile only | 1.7 |
+| **4 Chart, printer profile and neutral gray** | **1.3** |
+| 5 Chart, color fan deck and neutral gray | 1.1 |
+| *6 Chart, calibrated with a ColorChecker in daylight* | *reference* |
+
+**The step from no chart to any chart is the big one.** How the chart was calibrated is hardly visible in this photo. The distances differ slightly from the table above, because the reference here is version 6 instead of version 5.
+
 ### Remaining errors under LED light
 
 **What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
