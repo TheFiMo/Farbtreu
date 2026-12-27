@@ -42,5 +42,5 @@ P
 plutil -lint "$A/Info.plist" >/dev/null
 codesign --force --deep -s - "$W/dmg/Farbtreu.app"
 ln -s /Applications "$W/dmg/Applications"
-hdiutil create -volname "Farbtreu $V" -srcfolder "$W/dmg" -ov -format UDZO "Farbtreu $V.dmg"
-echo; echo "Done: $(pwd)/Farbtreu $V.dmg"
+hdiutil create -volname "Farbtreu $V" -srcfolder "$W/dmg" -ov -format UDZO "Farbtreu-$V.dmg"
+echo; echo "Done: $(pwd)/Farbtreu-$V.dmg"
