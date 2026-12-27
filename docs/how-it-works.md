@@ -255,20 +255,73 @@ The standard profile is too dull, the printed charts are too vivid, mostly in ye
 
 ## 13. Paper comparison
 
-Gray should stay gray in every light, so the paper white should be neutral and the surface free of glare. These values are predicted from the ICC profiles, not measured on finished charts:
+We analyzed all 35 ICC profiles of one photo lab, [Saal Digital](https://www.saal-digital.de/en/service/professional-zone/softproof-and-icc-profile/), plus the SELPHY used at home. These are the papers offered as photo or fine art prints. Every name links to the paper, every "ICC" to its color profile:
 
-| Print | Paper tint (b\*, 0 is neutral) | Darkest gray (L\*, target 20) | Mean ΔE2000 to the target colors |
-|---|---|---|---|
-| **Saal Digital FineArt, Hahnemühle Photo Rag** | **−0.1** | 27 | **2.2** |
-| Canon SELPHY CP1500, at home | −3.1 | 23 | 2.6 |
-| Saal Digital photo print, matte | −4.7 | 21 | 3.2 |
-| Saal Digital Kunstdruck (ArtPrint) | −1.6 | 32 | 4.2 |
-| Saal Digital SoftTouch matte | −8.2 | 30 | 5.4 |
-| Saal Digital Art Line | −6.4 | 33 | 6.0 |
+| Paper | Profile | Surface | Paper tint (b\*) | Darkest gray (L\*) | Color range | ΔE2000 to target | Brighteners |
+|---|---|---|---|---|---|---|---|
+| [**Hahnemühle Photo Rag**](https://www.saal-digital.de/service/profibereich/hahnemuehle-fineart-photo-rag-r/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_FineArt_PhotoRag.zip) | matte cotton | **−0.1** | 27 | 89 % | **2.2** | not known |
+| [Hahnemühle Museum Etching](https://www.saal-digital.de/service/profibereich/hahnemuehle-fineart-museum-etching/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_FineArt_MuseumEtching.zip) | matte, textured | +1.9 | 28 | 89 % | 2.4 | not known |
+| [Hahnemühle Hemp](https://www.saal-digital.de/service/profibereich/hahnemuehle-hemp-natural-line/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_FineArt_Hemp.zip) | matte, slightly textured | +2.1 | 28 | 90 % | 2.5 | not known |
+| [Hahnemühle Bamboo](https://www.saal-digital.de/service/profibereich/hahnemuehle-bamboo-natural-line/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_FineArt_Bamboo.zip) | matte, smooth | +3.6 | 28 | 89 % | 2.7 | not known |
+| [Hahnemühle Baryta](https://www.saal-digital.de/service/profibereich/hahnemuehle-fineart-baryta/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_FineArt_Baryta_03-15.zip) | glossy | −4.6 | 21 | 95 % | 2.7 | yes |
+| [Photo print, matte](https://www.saal-digital.de/service/profibereich/fujifilm-crystal-archive-dp-ii-professional-matt/) | [ICC](https://www.saal-digital.de/fileadmin/downloads/softproof/SaalDigital_PhotoPrints_matte.zip) | matte | −4.7 | 21 | 93 % | 3.2 | yes |
+| [Photo print, silk](https://www.saal-digital.de/service/profibereich/fujifilm-crystal-archive-dp-ii-professional-silk/) | [ICC](https://www.saal-digital.de/fileadmin/downloads/softproof/SaalDigital_PhotoPrints_portrait-silk.zip) | honeycomb texture | −4.4 | 20 | 93 % | 3.2 | yes |
+| [Photo print, glossy](https://www.saal-digital.de/service/profibereich/fujifilm-crystal-archive-dp-ii-professional-glaenzend/) | [ICC](https://www.saal-digital.de/fileadmin/downloads/softproof/SaalDigital_PhotoPrints_glossy.zip) | glossy | −4.9 | 20 | 94 % | 3.3 | yes |
+| [Kunstdruck (Art Print)](https://www.saal-digital.de/service/profibereich/kunstdruck/) | [ICC](https://www.saal-digital.com/fileadmin/downloads/softproof/SaalDigital_PhotoPrints_ArtPrint.zip) | fine texture | −1.6 | 32 | 83 % | 4.2 | yes |
+| [SoftTouch matte](https://www.saal-digital.de/service/profibereich/softtouch-matt/) | [ICC](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_PhotoPrints_SoftTouch.zip) | velvety matte | −8.2 | 30 | 82 % | 5.4 | yes |
+| [Art Line](https://www.saal-digital.de/service/profibereich/art-line/) | [ICC](https://www.saal-digital.de/fileadmin/downloads/softproof/SaalDigital_Portfolio_ArtLine.zip) | slightly rough | −6.4 | 33 | 75 % | 6.0 | yes |
+| Canon SELPHY CP1500, at home | [ICC](https://www.objektiv-guide.de/icc-profil-canon-selphy/) | glossy | −3.1 | 23 | 92 % | 2.6 | unclear |
 
-The distance to the target colors is not the error in a photo, because Farbtreu works with the predicted colors, not with the targets. It shows how much of the intended color range the paper can reproduce.
+**How to read it:**
 
-A bluish paper white often points to optical brighteners, which glow more in daylight than under LED light. Calibration removes a constant tint, but not one that changes with the light.
+- **Paper tint:** 0 is neutral, negative is bluish, positive is yellowish. Neutral is best, because gray should stay gray in every light.
+- **Darkest gray:** the darkest patch of the chart, the target is 20. Lower is better.
+- **Color range:** how strong the printed colors are compared with the target colors.
+- **ΔE2000 to target:** how closely the paper reproduces the intended colors. This is not the error in a photo, because Farbtreu works with the colors the paper really shows.
+- **Brighteners:** optical brighteners glow more in daylight than under LED light, so the paper changes its tint with the light. "Yes" means that the measurements stored in the profile show the typical sign, a clear peak in blue. "Not known" means that the profile contains no spectral measurements.
+
+**Our choice is Photo Rag:** the most neutral white, the smallest distance to the target colors and a matte surface without glare. Its profile matches its own 2433 measured patches with a mean ΔE of 0.3. **The best cheap matte paper is the matte photo print.** SoftTouch and Art Line are not a good choice for a chart.
+
+All values are calculated from the profiles, a finished chart on Photo Rag has not been measured yet. The profiles belong to their providers and are not included here. A ZIP with all Saal profiles is available [here](https://www.saal-digital.eu/fileadmin/downloads/softproof/SaalDigital_ICC.zip).
+
+## 14. The setup it was developed with
+
+| Part | Used here |
+|---|---|
+| Camera | Nikon Z5 II, 14-bit NEF |
+| Printer | Canon SELPHY CP1500, a dye-sublimation photo printer, on postcard-size paper |
+| Printer profile | [ICC profile for the CP1500 with Canon KP-36IP paper](https://www.objektiv-guide.de/icc-profil-canon-selphy/) by Der Objektiv-Guide (page in German, also has one for the CP1300). Not included here, please download it there |
+| White balance reference | White PTFE thread seal tape, folded into several layers |
+| Color reference | Printed color fan deck, photographed next to the first chart in daylight |
+
+**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better. Clean white [polystyrene foam](https://lists.apple.com/archives/colorsync-users/2015/Sep/msg00030.html) is a good second choice. Copy paper, white fabric and tissues often contain optical brighteners, which make them bluish in daylight, and the tint of white plastic is anyone's guess.
+
+**Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
+
+### Good to know
+
+- **The comparison in section 12 is a first check, not a full validation.** Colors are traced to a color fan deck and neutral to PTFE tape.
+- The low ΔE in the screenshot in the README comes from the calibration photo itself. It shows that the fit is consistent, not how accurate the chart is.
+- A second print, compensated with the measurements of the first, reduced the largest blue deviation of the gray patches from 8.0 % to 2.1 %, both measured in the same photo.
+- Results are most reliable in daylight. Under artificial light, dyes and real-world pigments can shift differently (metamerism).
+- Prints fade. Store them in the dark and recalibrate from time to time.
+- Tested with one camera and one printer. Other Bayer cameras (NEF, NRW, DNG, ARW, CR2, CR3, RAF, ORF, RW2) should work but are untested. Chart photos in Nikon High Efficiency (HE/HE*) are not supported.
+- A genuine ColorChecker Passport was found in all six test photos. SpyderCheckr detection has only been tested on synthetic images.
+
+## 15. Your data
+
+Everything stays on your computer. Farbtreu has no account, no telemetry and makes no network requests. Uninstalling does not touch the library. It contains:
+
+| Item | Content |
+|---|---|
+| `charts/` | one file per chart with color values and calibration |
+| `deleted/` | charts deleted in the app, with their calibration photos. You can empty it, but wait until all your computers have synced |
+| `calibration-photos/` | copy of the photo each chart was calibrated with (about 30 MB each) |
+| `profiles/` | copies of the camera profiles written |
+| `settings.json`, `scenes.json` | settings and scenes changed by hand |
+| `log.txt` | what was transferred and when |
+
+The default location is `Documents/Farbtreu`. The location you choose at first start is remembered in `library.txt` in your user settings folder (`%APPDATA%\Farbtreu` on Windows, `~/Library/Application Support/Farbtreu` on macOS).
 
 ## Source files
 
