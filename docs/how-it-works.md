@@ -273,6 +273,31 @@ The last row is the floor for a 3×3 matrix with this camera in this light. It i
 
 The standard profile is too dull, the printed charts are too vivid, mostly in yellow and orange.
 
+### White balance by hand
+
+**Question:** how close do you get without a chart, by clicking on something that looks neutral?
+
+**Setup:** the photo from the README, taken at dusk with some warm lamps. Ten surfaces were used as the neutral point, each with the standard camera profile. The distance is the mean ΔE2000 to the correction with the chart, at the same brightness and contrast:
+
+| Neutral point | Distance to the chart correction |
+|---|---|
+| *Calibrated gray patches of the chart* | *0.8* |
+| White building in the background | 2.1 |
+| Letter box | 2.9 |
+| Stone step | 3.5 |
+| **White gable wall (shown in the README)** | **4.0** |
+| Gray road | 5.0 |
+| Window shutter | 5.5 |
+| Cobblestones | 8.4 |
+| White wall at the entrance | 9.0 |
+| *Camera JPEG, automatic white balance* | *9.6* |
+| Concrete base of the garage | 11.3 |
+| White wall next to the door | 14.7 |
+
+The median of the ten surfaces is 5.3. All of them make the photo too blue, because the surfaces are slightly warm or lit by the lamps. The chart correction is the reference here, not an absolute truth. How accurate it is was measured with the ColorChecker, see above. The images are simulated with the same tone curve for all versions, not exported from Lightroom.
+
+### Remaining errors under LED light
+
 **What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
 
 **Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. In daylight all errors are clearly smaller, see above.

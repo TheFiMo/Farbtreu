@@ -54,6 +54,12 @@ Mean color error (ΔE2000, lower is better), measured on a ColorChecker in the s
 
 **In daylight, a simple photo print removes about 70 % of the color error.** With measured colors it comes as close as a second ColorChecker (1.7). [Method and all results](docs/how-it-works.md#12-comparison-with-a-colorchecker)
 
+## Why not just click on something white?
+
+![Camera JPEG, white balance clicked on the white wall, and Farbtreu](docs/images/white-balance.jpg)
+
+Because white is rarely neutral. The gable wall is slightly cream, so clicking on it turns the whole photo too blue. We tried ten "neutral" surfaces in this photo, and every one gave a different result: ΔE 2 to 15 away from the chart correction. The chart takes out the guessing. [All ten surfaces](docs/how-it-works.md#white-balance-by-hand)
+
 ## Always with you
 
 <img src="docs/images/case.png" width="320" alt="3D model of the folding chart case, half open">
