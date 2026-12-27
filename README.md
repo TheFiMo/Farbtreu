@@ -43,13 +43,16 @@ We compared the papers of a photo lab: **[see all results with links to the prof
 
 ## How accurate is it?
 
-| | Mean color error (ΔE2000) |
-|---|---|
-| JPEG straight from the camera | 8.2 |
-| **Home-printed chart with a gray reference** | **4.0** |
-| ColorChecker | 2.1 |
+Mean color error (ΔE2000, lower is better), measured on a ColorChecker in the same photos:
 
-**A simple photo print cuts the color error in half.** Measured against a ColorChecker in the same photos, under warm LED light. [Method and all results](docs/how-it-works.md#12-comparison-with-a-colorchecker)
+| | Daylight | Warm LED light |
+|---|---|---|
+| JPEG straight from the camera | 7.9 | 8.2 |
+| **Home-printed chart, calibrated with a gray reference** | **2.4** | **4.0** |
+| Home-printed chart, colors measured as well | 1.7 | 3.5 |
+| ColorChecker | 1.4 | 2.1 |
+
+**In daylight, a simple photo print removes about 70 % of the color error.** With measured colors it comes as close as a second ColorChecker (1.7). [Method and all results](docs/how-it-works.md#12-comparison-with-a-colorchecker)
 
 ## Always with you
 

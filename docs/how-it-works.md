@@ -199,11 +199,35 @@ Keeper and goner are written as `xmpDM:pick` (1 or -1) and `xmpDM:good`. A remov
 
 - **Metamerism:** two surfaces can match in daylight and differ under LED light. One matrix cannot fix that, a chart in the same light only reduces it.
 - **Three channels:** a camera does not see like the human eye. No 3×3 matrix maps every spectrum correctly.
-- **Reference chain:** the result can never be better than the neutral reference and the color values of the chart. A first comparison with a genuine ColorChecker follows below, the one in daylight is still pending.
+- **Reference chain:** the result can never be better than the neutral reference and the color values of the chart. Section 12 compares it with a genuine ColorChecker, in daylight and under LED light.
 
 ## 12. Comparison with a ColorChecker
 
 **Question:** how good is a chart whose color values are only predicted by the printer's ICC profile?
+
+### Daylight
+
+**Setup:** two self-printed charts (SELPHY CP1500), a new ColorChecker Passport from Calibrite and an older one from X-Rite, all in the same photo. Daylight of about 8000 K, three exposures over more than two stops, no overexposed patches. Every correction is tested on the 24 patches of the new ColorChecker, with the method described under "Warm LED light":
+
+| Correction | Mean ΔE2000 | Hue and chroma only | Chroma |
+|---|---|---|---|
+| Camera JPEG, automatic white balance | 7.9 | 5.7 | 87 % |
+| Camera JPEG, neutralized on the gray patches | 5.6 | 2.5 | 90 % |
+| Standard camera profile, neutral point from the gray patches | 2.6 | 2.3 | 86 % |
+| Printed charts, ICC profile only | 3.2 | 2.6 | 103 % |
+| **Printed charts, ICC profile and calibrated gray patches** | **2.4** | **1.7** | **99 %** |
+| **Printed charts, color fan deck and calibrated gray patches** | **1.7** | **1.2** | **96 %** |
+| *Older ColorChecker* | *1.7* | *1.1* | *101 %* |
+| *New ColorChecker, fitted to itself* | *1.4* | *0.8* | *102 %* |
+
+The rows for the printed charts are the average of two charts. With calibrated gray patches, a single one reached 2.6 and 2.2 with the profile, 1.7 and 1.8 with the fan deck.
+
+- **With fan deck colors, the prints are as good as the second ColorChecker.** Neither the fan deck nor the PTFE gray reference was derived from a ColorChecker.
+- **The neutral point agrees with the ColorChecker** within 1.5 % in red and blue.
+- **Exposure hardly matters:** the results of the charts differ by about 0.1 (standard deviation) between the three exposures.
+- **The largest remaining error is cyan** (5.6 to 5.9). It is also the worst patch for the ColorChecker itself (3.6).
+
+### Warm LED light
 
 **Setup:** a new ColorChecker Passport and a self-printed chart in the same plane, six photos, warm LED light of about 2500 K, no overexposed patches. The light falloff was estimated from the white card, the gray patches and the paper borders, and removed.
 
@@ -251,7 +275,7 @@ The standard profile is too dull, the printed charts are too vivid, mostly in ye
 
 **What remains:** strong yellows and oranges come out too saturated, by 10 to 16 units in b\* with the fan deck values. The neutral point is 3 to 4 % too high in red, which leaves grays about 2 units too green in a\*. The gray patches were calibrated in daylight, so metamerism is the likely cause.
 
-**Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. The measurement has not been repeated in daylight yet.
+**Limits:** one printer, one profile, one print, one camera, one light source. The device colors of this print had already been compensated with an earlier measurement (section 8), the profile then predicted the result for these colors. With a poor or unsuitable profile the first two rows will be worse. In daylight all errors are clearly smaller, see above.
 
 ## 13. Paper comparison
 
@@ -300,7 +324,7 @@ All values are calculated from the profiles, a finished chart on Photo Rag has n
 
 ### Good to know
 
-- **The comparison in section 12 is a first check, not a full validation.** Colors are traced to a color fan deck and neutral to PTFE tape.
+- The comparison in section 12 covers one camera, one printer and two kinds of light. Colors are traced to a color fan deck and neutral to PTFE tape.
 - The low ΔE in the screenshot in the README comes from the calibration photo itself. It shows that the fit is consistent, not how accurate the chart is.
 - A second print, compensated with the measurements of the first, reduced the largest blue deviation of the gray patches from 8.0 % to 2.1 %, both measured in the same photo.
 - Results are most reliable in daylight. Under artificial light, dyes and real-world pigments can shift differently (metamerism).
