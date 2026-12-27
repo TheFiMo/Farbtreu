@@ -33,3 +33,20 @@ jobs:
       - run: bash build-dmg.sh
       - uses: actions/upload-artifact@v4
         with: { name: Farbtreu-macOS, path: "*.dmg" }
+  # A tag such as v1.7.0 publishes the Windows installer with its section of the changelog.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Farbtreu-Windows, path: dist }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test -f "dist/Farbtreu-$version.msi"
+          awk -v v="$version" '/^## /{on=($2==v);next} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" "dist/Farbtreu-$version.msi" --verify-tag --title "Farbtreu $version" --notes-file notes.md
