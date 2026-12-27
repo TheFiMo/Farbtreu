@@ -716,7 +716,7 @@ pub struct Steps {
 }
 impl Default for Steps {
     fn default() -> Self {
-        Steps { matrix: true, linear: false, lens: true, ca: false, finish: true, auto: true, contrast: 20, sharp: 60 }
+        Steps { matrix: true, linear: false, lens: true, ca: false, finish: true, auto: true, contrast: 0, sharp: 40 }
     }
 }
 /// Adobe's standard profile of the camera, if Lightroom or Camera Raw is installed.

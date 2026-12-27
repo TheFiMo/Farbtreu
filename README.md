@@ -74,9 +74,9 @@ A slim folding case for the 3D printer protects the chart in your camera bag. Th
 
 ## Install
 
-**Windows 10/11:** download `Farbtreu-1.7.0.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. No administrator rights needed. The installer is not code-signed, so Windows may show a warning.
+**Windows 10/11:** download `Farbtreu-1.7.1.msi` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest) and run it. No administrator rights needed. The installer is not code-signed, so Windows may show a warning.
 
-**macOS 11 or later (not tested yet):** download `Farbtreu-1.7.0.dmg` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest), open it and drag Farbtreu into Applications. The app is not notarized by Apple. If macOS blocks the first start, allow it under System Settings → Privacy & Security → “Open Anyway”. You can also build it yourself with `bash build-dmg.sh`. Please report what works and what does not under [Issues](https://github.com/TheFiMo/Farbtreu/issues).
+**macOS 11 or later (not tested yet):** download `Farbtreu-1.7.1.dmg` from the [latest release](https://github.com/TheFiMo/Farbtreu/releases/latest), open it and drag Farbtreu into Applications. The app is not notarized by Apple. If macOS blocks the first start, allow it under System Settings → Privacy & Security → “Open Anyway”. You can also build it yourself with `bash build-dmg.sh`. Please report what works and what does not under [Issues](https://github.com/TheFiMo/Farbtreu/issues).
 
 After the transfer, restart Lightroom once and import without a develop preset. The full guide is in the app under "Help".
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 (2026-12-27)
+
+- Finishing starts with gentler values: sharpness 40 instead of 60, contrast 0 instead of 20. Values already saved stay as they are, “Default values” switches to the new ones
+
 ## 1.7.0 (2026-12-27)
 
 - The chart in use is outlined in the photo, under Photos as well as when calibrating and checking. This also shows which one counts if there are two ColorCheckers
