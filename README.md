@@ -48,11 +48,17 @@ Mean color error (ΔE2000, lower is better), measured on a ColorChecker in the s
 | | Daylight | Warm LED light |
 |---|---|---|
 | JPEG straight from the camera | 7.9 | 8.2 |
+| Gray card and the standard camera profile, best case | 2.6 | 2.8 |
 | **Home-printed chart, calibrated with a gray reference** | **2.4** | **4.0** |
 | Home-printed chart, colors measured as well | 1.7 | 3.5 |
 | ColorChecker | 1.4 | 2.1 |
 
-**In daylight, a simple photo print removes about 70 % of the color error.** With measured colors it comes as close as a second ColorChecker (1.7). [Method and all results](docs/how-it-works.md#12-comparison-with-a-colorchecker)
+**Is a gray card enough?** With a modern camera, in most cases yes. The right white balance does most of the work. But you have to put something in the photo anyway, and the chart is a gray card that also gives you the color profile. No extra work: Farbtreu finds it, sets the white balance and writes the profile.
+
+- **In daylight** the profile brings livelier colors. With measured colors, the print is as accurate as a second ColorChecker (1.7).
+- **Under warm artificial light** the standard profile was better. Turn off "Color matrix" and Farbtreu uses the chart as a gray card only.
+
+[Method and all results](docs/how-it-works.md#12-comparison-with-a-colorchecker)
 
 ## Why not just click on something white?
 
