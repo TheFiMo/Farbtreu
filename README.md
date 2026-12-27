@@ -2,7 +2,7 @@
 
 # Farbtreu
 
-**Repeatable, measured color for RAW photos, using a test chart you print yourself.**
+**Photograph a color chart once per scene. Farbtreu does the color correction.**
 
 *Farbtreu* is German for "true to color".
 
@@ -10,15 +10,29 @@
 
 *Winter dusk, left as the camera saw it, right corrected with a chart photo taken shortly afterwards (mean ΔE 0.9), with the optional finishing. The colors come from the chart alone, no color slider was touched. Only the exposure was lowered by hand, by 0.3 stops, to keep the mood of the dusk.*
 
-## Why this exists
+## What is this about?
 
-Correcting colors by hand takes time, and the result depends on the light, the screen and how tired your eyes are. Farbtreu measures instead: one photo of a chart with known colors per scene, and every photo of that scene gets the same reliable correction. Every result has a number, so you can check it.
+Farbtreu takes the guesswork out of color correction for RAW photos. It is made for you if:
 
-## What it does
+- **You already own a color chart** (ColorChecker or SpyderCheckr) and want an easier, automated way to use it. Farbtreu finds the chart in your photos, measures it and applies the result to the whole scene.
+- **You want to make color grading easier** and do not own a chart yet. Farbtreu lets you print one or order it from a photo lab, for a few euros instead of around 100.
 
-Photograph the chart once per scene. Farbtreu finds it in your RAW files, measures it, works out which photos were taken in the same light, and writes white balance and a camera profile next to every photo. Lightroom Classic and Camera Raw pick them up on import. Your RAW files are never modified.
+## The workflow
 
-**The whole workflow fits into one program of about 15 MB:** print the chart, calibrate it, sort the photos, correct the colors, transfer the files. No account, no subscription, no internet connection.
+1. **Photograph the chart** once in every new light.
+2. **Take your photos** as usual.
+3. **Open the memory card in Farbtreu.** It finds the charts, groups the photos into scenes and gives every scene its own white balance and color profile.
+4. **Import into Lightroom Classic or Camera Raw.** The corrections are already there, and everything stays editable.
+
+That is all. No sliders, no hunting for something gray in the picture. Your RAW files are never modified.
+
+<img src="docs/images/case.png" width="380" alt="3D model of the folding chart case, half open, with a pocket for one half of the chart on each side">
+
+**Always with you:** the chart fits into a slim [3D-printed folding case](#hardware) that goes into any camera bag.
+
+## What it can do
+
+**One program of about 15 MB** for everything: print the chart, calibrate it, sort the photos, correct the colors, transfer the files. No account, no subscription, no internet connection.
 
 ![Checking a chart in Farbtreu](docs/images/check.png)
 
@@ -31,9 +45,9 @@ Photograph the chart once per scene. Farbtreu finds it in your RAW files, measur
 - **Standard output**: temperature and tint, a DCP camera profile and XMP sidecars. Everything stays editable in your raw editor.
 - **Library backup** to a folder of your choice, for example in the cloud, shared between your computers.
 
-## Why use a chart, and which one?
+## Which chart do you need?
 
-**What you gain:** neutral white balance in every light, lively and believable colors, and the same look across a whole series. No guessing with sliders. One photo of the chart per scene is enough.
+If you already own a ColorChecker or SpyderCheckr, you are done: skip this section. Otherwise:
 
 > **Recommended: order a fine art print online.** For a few euros, a photo lab prints your chart on bright white, matte cotton paper. No printer needed, no glare, neutral grays, and the lab provides the matching color profile. A good choice is Hahnemühle Photo Rag, the most neutral white in the [paper comparison](docs/how-it-works.md#13-paper-comparison). Calibrate it once and you are ready to go.
 
@@ -64,6 +78,8 @@ On first start, Farbtreu asks where to keep its library and, optionally, where t
 
 ## Quick start
 
+**With a ColorChecker or SpyderCheckr, start at step 4.** No printing, no calibration.
+
 1. **Charts → Print**: save the chart for a photo lab (recommended), or print it yourself with your printer's ICC profile. Switch off all color enhancement.
 2. Photograph the print next to a neutral gray reference in even daylight.
 3. **Calibrate**: click the reference in that photo. The chart is now calibrated. If you own a ColorChecker or SpyderCheckr, you can measure all 24 patches against it instead.
@@ -72,34 +88,6 @@ On first start, Farbtreu asks where to keep its library and, optionally, where t
 6. **Restart Lightroom**, then import without a develop preset.
 
 The full guide is in the app under "Help".
-
-## The math, briefly
-
-The chart is rectified with two homographies and sampled in linear sensor data. A quadratic surface removes uneven light. A 3×3 matrix then maps camera RGB to the known colors by weighted least squares, with one hard constraint: neutral must come out exactly neutral.
-
-```math
-\min_M \sum_i w_i \,\lVert M c_i - t_i \rVert^2 \quad\text{subject to}\quad M n = y\,(1,1,1)^{\mathsf T}
-```
-
-The derivation, the white balance solver, the camera profile and the print compensation are described in **[How it works](docs/how-it-works.md)**.
-
-## Why Rust?
-
-Because the whole thing is 15 MB. RAW decoding, color management, chart detection, printing and the user interface sit in a single executable, and the installer is about 8 MB. There is no runtime to install and no bundled browser.
-
-## The setup it was developed with
-
-| Part | Used here |
-|---|---|
-| Camera | Nikon Z5 II, 14-bit NEF |
-| Printer | Canon SELPHY CP1500, a dye-sublimation photo printer, on postcard-size paper |
-| Printer profile | [ICC profile for the CP1500 with Canon KP-36IP paper](https://www.objektiv-guide.de/icc-profil-canon-selphy/) by Der Objektiv-Guide (page in German, also has one for the CP1300). Not included here, please download it there |
-| White balance reference | White PTFE thread seal tape, folded into several layers |
-| Color reference | Printed color fan deck, photographed next to the first chart in daylight |
-
-**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better. Clean white [polystyrene foam](https://lists.apple.com/archives/colorsync-users/2015/Sep/msg00030.html) is a good second choice. Copy paper, white fabric and tissues often contain optical brighteners, which make them bluish in daylight, and the tint of white plastic is anyone's guess.
-
-**Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
 
 ## Accuracy: what to expect
 
@@ -138,6 +126,48 @@ This is one printer, a few prints, one camera and one warm LED lamp (about 2500 
 - Tested with one camera and one printer. Other Bayer cameras (NEF, NRW, DNG, ARW, CR2, CR3, RAF, ORF, RW2) should work but are untested. Chart photos in Nikon High Efficiency (HE/HE*) are not supported.
 - A genuine ColorChecker Passport was found in all six test photos. SpyderCheckr detection has only been tested on synthetic images.
 
+## Hardware
+
+[`hardware/`](hardware/) contains a slim 3D-printable folding case that protects the chart from light and scratches. The hinge is printed too and clips together without a pin. There are three versions:
+
+| Version | Magnets |
+|---|---|
+| Full | small ones keep the case closed, two larger ones on the back hold it on metal |
+| Without rear magnets | only the small ones that keep it closed |
+| Without magnets | none |
+
+## Why this exists
+
+Correcting colors by hand takes time, and the result depends on the light, the screen and how tired your eyes are. Farbtreu measures instead: one photo of a chart with known colors per scene, and every photo of that scene gets the same reliable correction. Every result has a number, so you can check it.
+
+## The math, briefly
+
+The chart is rectified with two homographies and sampled in linear sensor data. A quadratic surface removes uneven light. A 3×3 matrix then maps camera RGB to the known colors by weighted least squares, with one hard constraint: neutral must come out exactly neutral.
+
+```math
+\min_M \sum_i w_i \,\lVert M c_i - t_i \rVert^2 \quad\text{subject to}\quad M n = y\,(1,1,1)^{\mathsf T}
+```
+
+The derivation, the white balance solver, the camera profile and the print compensation are described in **[How it works](docs/how-it-works.md)**.
+
+## Why Rust?
+
+Because the whole thing is 15 MB. RAW decoding, color management, chart detection, printing and the user interface sit in a single executable, and the installer is about 8 MB. There is no runtime to install and no bundled browser.
+
+## The setup it was developed with
+
+| Part | Used here |
+|---|---|
+| Camera | Nikon Z5 II, 14-bit NEF |
+| Printer | Canon SELPHY CP1500, a dye-sublimation photo printer, on postcard-size paper |
+| Printer profile | [ICC profile for the CP1500 with Canon KP-36IP paper](https://www.objektiv-guide.de/icc-profil-canon-selphy/) by Der Objektiv-Guide (page in German, also has one for the CP1300). Not included here, please download it there |
+| White balance reference | White PTFE thread seal tape, folded into several layers |
+| Color reference | Printed color fan deck, photographed next to the first chart in daylight |
+
+**Why plumber's tape?** Sintered PTFE is the classic material for white reflectance standards because it reflects the whole visible spectrum almost equally. Thread seal tape is a cheap relative: in enough layers it is a good neutral white, and it costs about as much as a coffee. It is not a certified standard. A proper gray or white balance card works just as well or better. Clean white [polystyrene foam](https://lists.apple.com/archives/colorsync-users/2015/Sep/msg00030.html) is a good second choice. Copy paper, white fabric and tissues often contain optical brighteners, which make them bluish in daylight, and the tint of white plastic is anyone's guess.
+
+**Why not a printed gray card?** The printer mixes gray from colored dyes. Such a gray looks neutral in one light and tinted in another. Farbtreu therefore measures the residual cast of every print once and divides it out from then on.
+
 ## Your data
 
 Everything stays on your computer. Farbtreu has no account, no telemetry and makes no network requests. Uninstalling does not touch the library. It contains:
@@ -152,10 +182,6 @@ Everything stays on your computer. Farbtreu has no account, no telemetry and mak
 | `log.txt` | what was transferred and when |
 
 The default location is `Documents/Farbtreu`. The location you choose at first start is remembered in `library.txt` in your user settings folder (`%APPDATA%\Farbtreu` on Windows, `~/Library/Application Support/Farbtreu` on macOS).
-
-## Hardware
-
-[`hardware/`](hardware/) contains a slim 3D-printable folding case for the chart (3MF, STEP, SolidCraft source).
 
 ## Contributing
 

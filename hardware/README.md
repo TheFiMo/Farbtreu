@@ -1,18 +1,28 @@
 # Chart case
 
-A slim folding case that holds the two halves of the printed chart, closes with magnets and protects the patches from light and scratches.
+A slim folding case that holds the two halves of the printed chart and protects the patches from light and scratches.
 
-| File | Content |
-|---|---|
-| `case-left.3mf`, `case-right.3mf` | the two printable halves |
-| `chart-case.step` | complete case for any CAD program |
-| `chart-case.sc` | parametric source for SolidCraft |
+<img src="../docs/images/case.png" width="380" alt="3D model of the case, half open">
 
-The hinge is part of the print and clips together without a pin. The magnets sit in the frame and the grip edge, not behind the chart.
+## Three versions
+
+Print one left and one right half:
+
+| Version | Left half | Right half |
+|---|---|---|
+| **Full**: closes with magnets, sticks to metal | `case-left.3mf` | `case-right.3mf` |
+| **Without rear magnets**: closes with magnets | `case-left.3mf` | `case-right-no-rear-magnets.3mf` |
+| **Without magnets**: held only by the friction of the hinge | `case-left-no-magnets.3mf` | `case-right-no-magnets.3mf` |
+
+Each version also comes as `.step` for any CAD program and as `.sc`, the parametric source for SolidCraft: `chart-case`, `chart-case-no-rear-magnets` and `chart-case-no-magnets`.
+
+**Magnets:** four round ones, 5 mm wide and 2.65 mm high, in the corners. The full version also needs two rectangular ones, 19 × 9 × 2.65 mm, on the back. Check the polarity before you glue them in. None of them sits behind the chart.
+
+The hinge is part of the print and clips together without a pin.
 
 ## Size
 
-Each pocket is 75.4 × 100.4 mm and 0.6 mm deep, enough for fine art paper of about 0.46 mm plus thin adhesive tape. It holds one half of a 10 × 15 cm print cut down the middle (75 × 100 mm) and the slightly narrower halves of a postcard print (74 × 100 mm). The open case measures about 168 × 123 mm, including the grip edges. For other prints, change `card_w`, `card_h` and `card_deep`; `card_play` is the clearance.
+Each pocket is 75.4 × 100.4 mm and 0.6 mm deep, enough for fine art paper of about 0.46 mm plus thin adhesive tape. It holds one half of a 10 × 15 cm print cut down the middle (75 × 100 mm) and the slightly narrower halves of a postcard print (74 × 100 mm). The open case measures about 168 × 123 mm, including the grip edges. Each half is 4.6 mm thick, the closed case about 9.4 mm. For other prints, change `card_w`, `card_h` and `card_deep`; `card_play` is the clearance.
 
 ## Adjusting the fit
 
@@ -23,4 +33,4 @@ Printers differ. These parameters control how tight the hinge is:
 | `detent_grip` | 0.6 mm | 0.5 mm if the halves do not clip together |
 | `bump_play` | −0.15 mm | −0.1 mm for an easier hinge, −0.2 mm for a stiffer one |
 
-**Status:** the hinge has been printed and works well with the default values. The larger pockets have not been printed yet.
+**Status:** the hinge has been printed and works well with the default values. The current version with larger pockets and 1 mm more thickness has not been printed yet.
