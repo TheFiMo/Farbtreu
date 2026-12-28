@@ -193,7 +193,7 @@ Finishing is taste, not correction, and can be switched off. The exposure is rai
 
 ## 11. Marks
 
-Keeper and goner are written as `xmpDM:pick` (1 or -1) and `xmpDM:good`. A removed mark is written as 0, photos that were never marked are not touched.
+Keeper and goner are written as `xmpDM:pick` (1 or -1) and `xmpDM:good`. A removed mark is written as 0, photos that were never marked are not touched. Chart photos can be marked as goners automatically, a mark set by hand wins.
 
 ## Limits of the method
 

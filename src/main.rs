@@ -114,6 +114,7 @@ fn check(args: &[String]) {
 #[derive(PartialEq, Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum ChartPhotos {
     With,
+    Goner,
     Folder,
     Leave,
     Delete,
@@ -122,9 +123,9 @@ impl ChartPhotos {
     /// Choices that make sense for a kind of transfer
     fn choices(mode: Mode) -> &'static [ChartPhotos] {
         match mode {
-            Mode::Copy => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave],
-            Mode::Move => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Leave, ChartPhotos::Delete],
-            Mode::InPlace => &[ChartPhotos::With, ChartPhotos::Folder, ChartPhotos::Delete],
+            Mode::Copy => &[ChartPhotos::With, ChartPhotos::Goner, ChartPhotos::Folder, ChartPhotos::Leave],
+            Mode::Move => &[ChartPhotos::With, ChartPhotos::Goner, ChartPhotos::Folder, ChartPhotos::Leave, ChartPhotos::Delete],
+            Mode::InPlace => &[ChartPhotos::With, ChartPhotos::Goner, ChartPhotos::Folder, ChartPhotos::Delete],
         }
     }
 }
@@ -932,8 +933,12 @@ impl App {
             self.save_manual();
         }
     }
-    /// Keeper 1, goner -1, mark removed 0
+    /// Keeper 1, goner -1, mark removed 0. Chart photos can be goners by themselves, marks set by hand win.
     fn flag(&self, i: usize) -> Option<i32> {
+        self.own_flag(i).or_else(|| (self.chart_photos() == ChartPhotos::Goner && self.charted.contains(&self.paths[i])).then_some(-1))
+    }
+    /// The mark set by hand
+    fn own_flag(&self, i: usize) -> Option<i32> {
         match self.manual.get(&format!("mark {}", scene::key(self.photos[i].as_ref()?)))?.as_deref()? { "keeper" => Some(1), "goner" => Some(-1), _ => Some(0) }
     }
     /// Marks the selected photos. With a single one, the next photo follows, for quick sorting.
@@ -953,9 +958,9 @@ impl App {
             }
         }
     }
-    /// Goners stay behind when copying or moving
+    /// Goners stay behind when copying or moving. Chart photos marked automatically come along, “leave out” is a choice of its own.
     fn left_out(&self, i: usize) -> bool {
-        self.set.skip_goners && self.set.mode != Mode::InPlace && self.flag(i) == Some(-1)
+        self.set.skip_goners && self.set.mode != Mode::InPlace && self.own_flag(i) == Some(-1)
     }
     fn corr(&self, i: usize) -> Option<&Correction> {
         self.solved.get(self.chart_of(self.link[i].as_ref()?))?.as_ref()?.as_ref().ok()
@@ -2684,12 +2689,12 @@ impl App {
             note(ui, "Chart photos");
             let mut c = self.chart_photos();
             let old = c;
-            let name = |c: ChartPhotos| match c { ChartPhotos::With => "keep with the others", ChartPhotos::Folder => "to subfolder “Charts”", ChartPhotos::Leave => "leave out", ChartPhotos::Delete => "delete afterwards" };
+            let name = |c: ChartPhotos| match c { ChartPhotos::With => "keep with the others", ChartPhotos::Goner => "mark as goners", ChartPhotos::Folder => "to subfolder “Charts”", ChartPhotos::Leave => "leave out", ChartPhotos::Delete => "delete afterwards" };
             egui::ComboBox::from_id_salt("chart photos").selected_text(name(c)).show_ui(ui, |ui| {
                 for &v in ChartPhotos::choices(self.set.mode) {
                     ui.selectable_value(&mut c, v, name(v));
                 }
-            }).response.on_hover_text("Finished photos keep their correction in any case. Only with the chart photos can it be calculated again later, for example after a new calibration.");
+            }).response.on_hover_text("Finished photos keep their correction in any case. Only with the chart photos can it be calculated again later, for example after a new calibration.\n\nMark as goners: they stay with the others, flagged as rejected. Keeper, or U to remove the mark, wins for single photos.");
             if c != old {
                 self.set.chart_photos = c;
                 self.confirm_move = false;
@@ -2697,7 +2702,8 @@ impl App {
             }
         });
         ui.checkbox(&mut self.only_sel, format!("Selected photos only ({})", self.sel.len()));
-        let goners = (0..self.paths.len()).filter(|&i| self.flag(i) == Some(-1)).count();
+        let place = self.set.mode == Mode::InPlace;
+        let goners = (0..self.paths.len()).filter(|&i| (if place { self.flag(i) } else { self.own_flag(i) }) == Some(-1)).count();
         if goners > 0 {
             if self.set.mode == Mode::InPlace {
                 note(ui, format!("{goners} goners stay in place, flagged as rejected"));

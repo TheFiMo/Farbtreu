@@ -65,7 +65,7 @@ pub const GUIDE: [(&str, &[&str]); 11] = [
         "2. In the import dialog, set the develop settings to “None”. Otherwise a preset overwrites all values from Farbtreu.",
         "3. Import. White balance, profile and corrections are set on the sliders, also apply to a direct export and can still be changed.",
         "Keepers and goners | Copying and moving leave goners out, unless you uncheck it. They stay where they are. Marks are stored in the XMP file as flag “picked” or “rejected”. Current raw editors read them on import, otherwise filter in Farbtreu.",
-        "Chart photos | Choose whether they stay with the others, go to the subfolder “Charts”, are left out or are deleted afterwards. Finished photos keep their correction either way. Only with the chart photos can it be calculated again later. Farbtreu asks before deleting and keeps charts that are still needed by photos outside the selection.",
+        "Chart photos | Choose whether they stay with the others, are marked as goners, go to the subfolder “Charts”, are left out or are deleted afterwards. Finished photos keep their correction either way. Only with the chart photos can it be calculated again later. Marked as goners, they stay with the others and are flagged as rejected, so you can filter them out in your raw editor. A mark set by hand wins. Farbtreu asks before deleting and keeps charts that are still needed by photos outside the selection.",
         "RAW and XMP files must have the same name and be in the same folder.",
     ]),
     ("White balance without a chart", &[

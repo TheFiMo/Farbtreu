@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0 (2026-12-28)
+
+- New choice for chart photos when transferring: “mark as goners”. They stay with the others and are flagged as rejected. Marks set by hand win
+
 ## 1.7.1 (2026-12-27)
 
 - Finishing starts with gentler values: sharpness 40 instead of 60, contrast 0 instead of 20. Values already saved stay as they are, “Default values” switches to the new ones
